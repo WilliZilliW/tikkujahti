@@ -422,6 +422,7 @@ fun AlbumiNakyma(albumi: Albumi, @Suppress("UNUSED_PARAMETER") keratyt: Int, sul
                 val maara = albumi[t]
                 val vari = when (t) {
                     Tyyppi.KULTAINEN -> Ulkonako.KULTA
+                    Tyyppi.TONTTU -> Ulkonako.varusteVari(Tyyppi.TONTTU)
                     Tyyppi.NINJA -> Ulkonako.NINJA
                     Tyyppi.PIILO -> Ulkonako.HAALEA
                     else -> Ulkonako.VARIT[t.ordinal % Ulkonako.VARIT.size]

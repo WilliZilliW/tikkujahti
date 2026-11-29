@@ -72,6 +72,7 @@ enum class Tyyppi(
     PIILO("Piiloukko", "Näkymätön: vain silmät vilkkuvat. Tutka paljastaa sen.", Harvinaisuus.TOSI_HARVINAINEN, pisteet = 12),
     LAUMA("Lauma-ukko", "Liikkuu kolmen laumassa. Yhdellä pallolla saa vain yhden, ja muut karkaavat.", Harvinaisuus.HARVINAINEN, pisteet = 3, vauhti = 1.1f),
     KATTO("Kattoukko", "Roikkuu katossa pää alaspäin, korkealla ulottumattomissa.", Harvinaisuus.TOSI_HARVINAINEN, pisteet = 10),
+    TONTTU("Tonttu-ukko", "Hiippailee hiljaa nurkissa punainen lakki päässä. Vain tonttupallo saa sen kiinni.", Harvinaisuus.TOSI_HARVINAINEN, pisteet = 15, vauhti = 1.15f),
 }
 
 /** Looks and personality of one stick figure. */
@@ -97,12 +98,15 @@ data class Ulkonako(
         val KULTA = Vari.hex(0xF4BE1E)
         val NINJA = Vari.hex(0x34323F)
         val HAALEA = Vari.hex(0xC9D3DE)
+        /** The elf's grey woollen clothes. */
+        val TONTTU = Vari.hex(0x8C8F98)
 
         /** The colour of each kind's accessory: shield, parachute, headband. */
         fun varusteVari(t: Tyyppi) = when (t) {
             Tyyppi.KILPI -> Vari.hex(0x8FA3BA)
             Tyyppi.LASKUVARJO -> Vari.hex(0xFF7B6B)
             Tyyppi.NINJA -> Vari.hex(0xE0304F)
+            Tyyppi.TONTTU -> Vari.hex(0xD7263D)
             else -> Vari.hex(0xFFFFFF)
         }
         val SILMAVALKO = Vari.hex(0xFBFBF7)

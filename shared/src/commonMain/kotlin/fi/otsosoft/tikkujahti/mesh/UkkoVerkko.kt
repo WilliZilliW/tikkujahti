@@ -92,6 +92,22 @@ class UkkoVerkko(private val m: Mitat, private val tyyppi: Tyyppi = Tyyppi.TAVAL
                 putki4(a[Nivel.KASI_V], 0.0016f * v, huippu - oikealle * (0.11f * v), 0.0016f * v, null, 0f, null, 0f)
                 putki4(a[Nivel.KASI_O], 0.0016f * v, huippu + oikealle * (0.11f * v), 0.0016f * v, null, 0f, null, 0f)
             }
+            Tyyppi.TONTTU -> {
+                // A red pointed cap that flops backwards, with a white fur brim and a white bobble, and a beard
+                val R = paaR
+                val pohja = paaK + paaY * (paaRy * 0.6f)
+                putki4(
+                    pohja, paaRx * 0.86f,
+                    pohja + paaY * (R * 0.8f) - paaE * (R * 0.12f), R * 0.58f,
+                    pohja + paaY * (R * 1.35f) - paaE * (R * 0.6f), R * 0.26f,
+                    pohja + paaY * (R * 1.15f) - paaE * (R * 1.15f), R * 0.07f,
+                )
+                osa = VALKOINEN
+                ellipsoidi(pohja, paaY, paaO, paaE, R * 0.2f, paaRx * 0.98f, paaRz * 0.98f, 5, 18)
+                ellipsoidi(pohja + paaY * (R * 1.1f) - paaE * (R * 1.25f), paaY, paaO, paaE, R * 0.22f, R * 0.22f, R * 0.22f, 5, 10)
+                ellipsoidi(paaK - paaY * (paaRy * 0.8f) + paaE * (paaRz * 0.5f), paaY, paaO, paaE, R * 0.4f, R * 0.5f, R * 0.32f, 6, 12)
+                osa = VARUSTE
+            }
             Tyyppi.NINJA -> {
                 // A headband: a flat disc through the head, of which only the rim shows
                 ellipsoidi(paaK + paaY * (paaRy * 0.42f), paaY, paaO, paaE, paaRy * 0.17f, paaRx * 1.0f, paaRz * 1.0f, 5, 18)

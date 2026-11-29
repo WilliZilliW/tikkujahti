@@ -46,6 +46,7 @@ enum class PalloLaji(
     KULTAINEN("Kultainen pallo", "Ainoa, jolla kultaisen ukon saa.", Vari.hex(0xF4BE1E), Vari.hex(0xFFF2B0), osumaKerroin = 1.3f),
     POMPPU("Pomppupallo", "Pomppii pitkään ja nappaa vielä monen pompun jälkeen.", Vari.hex(0x7BC043), Vari.hex(0xF4FFE0), pomput = 5, kimmoisuus = 0.9f),
     TAHMA("Tahmapallo", "Liimaa ukon hetkeksi paikalleen.", Vari.hex(0xB07CFF), Vari.hex(0xFFD1F0)),
+    TONTTU("Tonttupallo", "Punavalkoinen kuin tontun lakki: ainoa, jolla tonttu-ukon saa.", Vari.hex(0xD7263D), Vari.hex(0xFFFFFF), osumaKerroin = 1.3f),
 }
 
 /**

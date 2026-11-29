@@ -560,6 +560,7 @@ class Peli(siemen: Int = 1, val albumi: Albumi = Albumi(), val reppu: Reppu = Re
                     teksti = if (vihjattu.add(u.id)) when (tyyppi) {
                         Tyyppi.NINJA -> "Ninja torjui pallon. Se pelkää verkkoja!"
                         Tyyppi.KULTAINEN -> "Kultainen ukko jää kiinni vain kultaiseen palloon."
+                        Tyyppi.TONTTU -> "Tonttu kipaisi pallon ohi. Se jää kiinni vain tonttupalloon!"
                         else -> "Kilpi torjui! Kokeile takaa tai pompun kautta."
                     } else null,
                 )
@@ -975,12 +976,14 @@ class Peli(siemen: Int = 1, val albumi: Albumi = Albumi(), val reppu: Reppu = Re
         private val YLEISYYS = mapOf(
             Tyyppi.JUOKSIJA to 3f, Tyyppi.ISO to 2.5f, Tyyppi.KIIPEILIJA to 2f, Tyyppi.LASKUVARJO to 2f, Tyyppi.KILPI to 2f,
             Tyyppi.LAUMA to 2f, Tyyppi.NINJA to 1.2f, Tyyppi.PIILO to 1.2f, Tyyppi.KATTO to 1.2f, Tyyppi.KULTAINEN to 0.7f,
+            Tyyppi.TONTTU to 1f,
         )
 
         /** The only ball that catches this kind of figure, if it is that picky. */
         fun vaadittuPallo(t: Tyyppi): PalloLaji? = when (t) {
             Tyyppi.NINJA -> PalloLaji.VERKKO
             Tyyppi.KULTAINEN -> PalloLaji.KULTAINEN
+            Tyyppi.TONTTU -> PalloLaji.TONTTU
             else -> null
         }
 
@@ -1017,6 +1020,8 @@ class Peli(siemen: Int = 1, val albumi: Albumi = Albumi(), val reppu: Reppu = Re
                 Tyyppi.PIILO -> Ulkonako(Ulkonako.HAALEA, 0.9f, luonne.copy(ujous = 1f, vaistotaito = 0.2f), 1.25f, tyyppi)
                 Tyyppi.LAUMA -> Ulkonako(vari, 0.6f, luonne.copy(vilkkaus = 0.8f, vaistotaito = 0.2f), 1.45f, tyyppi)
                 Tyyppi.KATTO -> Ulkonako(vari, 1f, luonne.copy(vaistotaito = 0.1f, leikkisyys = 0.9f), aani, tyyppi)
+                // A small, shy and playful elf that keeps to the corners and nooks
+                Tyyppi.TONTTU -> Ulkonako(Ulkonako.TONTTU, 0.8f, luonne.copy(ujous = 1f, leikkisyys = 0.95f, vaistotaito = 0.6f, vilkkaus = 0.7f), 1.3f, tyyppi)
             }
         }
 

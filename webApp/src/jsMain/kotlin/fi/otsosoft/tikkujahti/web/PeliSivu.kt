@@ -877,6 +877,7 @@ class PeliSivu(private val juuri: HTMLElement) {
         /** A colour for each kind in the album. */
         fun albumiVari(t: Tyyppi): Vari = when (t) {
             Tyyppi.KULTAINEN -> Ulkonako.KULTA
+            Tyyppi.TONTTU -> Ulkonako.varusteVari(Tyyppi.TONTTU)
             Tyyppi.NINJA -> Ulkonako.NINJA
             Tyyppi.PIILO -> Ulkonako.HAALEA
             else -> Ulkonako.VARIT[t.ordinal % Ulkonako.VARIT.size]

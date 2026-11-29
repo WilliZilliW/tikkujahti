@@ -125,7 +125,9 @@ kääntyvät, mutta kaikki laitteella näkyvä on tarkistamatta (ks. "Tarkistett
   KIIPEILIJA (seinillä nopea), LASKUVARJO (leijuu alas, varjo taittuu), NINJA (torjuu kaiken paitsi verkon,
   juoksee seinillä), KILPI (torjuu edestä; takaa tai pompun kautta menee), PIILO (`haamu`: vain kasvot näkyvät
   ja pallot menevät läpi, kunnes tutka paljastaa), LAUMA (kolme pientä, `ryhma`; muut karkaavat kun yksi jää
-  kiinni muulla kuin monipallolla), KATTO (roikkuu katossa pää alaspäin).
+  kiinni muulla kuin monipallolla), KATTO (roikkuu katossa pää alaspäin), TONTTU (omistajan toive 29.11.2026:
+  pieni, ujo ja leikkisä harmaa tonttu punaisessa tonttulakissa, valkoinen reunus, tupsu ja parta; jää kiinni
+  vain tonttupalloon, avautuu tasolla 7).
 - **Seinät ja katto:** `Ukko` elää omassa avaruudessaan (`oma`-asento), jossa sen pinta on aina lattia, ja
   `julkaise()` kääntää valmiin asennon maailmaan (`asento`). `ukko.lattia = pinta` vaihtaa pintaa (asento
   liukuu 0,3 s), joten kaikki mitä ukko osaa lattialla toimii seinällä ja katossa. Osuman saanut irtoaa ja
@@ -159,10 +161,10 @@ kääntyvät, mutta kaikki laitteella näkyvä on tarkistamatta (ks. "Tarkistett
 - **Pallot** (`peli/Pallo.kt`: `PalloLaji`, `Reppu`): NORMI (loputon), VERKKO (ei voi väistää/torjua, iso
   osuma-alue), TUTKA (paljastaa piiloukot 4 m säteeltä), HIDASTUS (hidastaa 1,3 m säteeltä), MONI (hajoaa
   kolmeksi), HAKEUTUVA (ohjautuu lähimpään), KULTAINEN, POMPPU (nappaa vielä 5 pompun jälkeen), TAHMA (liimaa
-  ukon 5 s). Reppuun mahtuu 5 erikoispalloa. Niitä saa huoneessa lojuvista kimaltavista `Aarre`ista osumalla
+  ukon 5 s), TONTTU (punavalkoinen, ainoa joka nappaa tonttu-ukon). Reppuun mahtuu 5 erikoispalloa. Niitä saa huoneessa lojuvista kimaltavista `Aarre`ista osumalla
   niihin millä tahansa pallolla (useimmiten tarjolla on paikalla olevalle ukolle sopiva pallo:
   `Peli.sopivaPallo`), ja joskus kiinni jääneeltä ukolta. Parit: `Peli.vaadittuPallo` (pakolliset: ninja–verkko,
-  kultainen–kultainen) ja `sopivaPallo`. `Tehoste` = pallon laukeamisen kupla, `Tapahtuma.teksti` = pelaajalle
+  kultainen–kultainen, tonttu–tonttu) ja `sopivaPallo`. `Tehoste` = pallon laukeamisen kupla, `Tapahtuma.teksti` = pelaajalle
   näytettävä ilmoitus. Piilopaikkojen päivittäistä vaihtumista ei ole.
 - Pisteet = tyypin pisteet × `kerroin` (putki peräkkäisiä kiinniottoja, huti nollaa). `peli/Albumi.kt` ja
   `Reppu` tallentuvat tekstinä (selain: localStorage, Android: SharedPreferences).

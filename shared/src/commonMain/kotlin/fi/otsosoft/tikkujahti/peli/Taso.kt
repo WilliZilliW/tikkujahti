@@ -43,6 +43,7 @@ class Taso(val numero: Int) {
             Tyyppi.KIIPEILIJA to 4, Tyyppi.LAUMA to 4,
             Tyyppi.KATTO to 5,
             Tyyppi.NINJA to 6, Tyyppi.PIILO to 6,
+            Tyyppi.TONTTU to 7,
             Tyyppi.KULTAINEN to 8,
         )
     }
