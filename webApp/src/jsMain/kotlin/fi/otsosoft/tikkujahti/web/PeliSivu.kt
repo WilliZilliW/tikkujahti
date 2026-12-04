@@ -14,6 +14,7 @@ import fi.otsosoft.tikkujahti.matikka.pehmea
 import fi.otsosoft.tikkujahti.peli.Aani
 import fi.otsosoft.tikkujahti.peli.Albumi
 import fi.otsosoft.tikkujahti.peli.Tapahtuma
+import fi.otsosoft.tikkujahti.peli.Varoke
 import fi.otsosoft.tikkujahti.peli.Taso
 import fi.otsosoft.tikkujahti.peli.Heitto
 import fi.otsosoft.tikkujahti.peli.Kamera
@@ -178,17 +179,85 @@ class PeliSivu(private val juuri: HTMLElement) {
 
     private fun ruutu(aika: Double, xrRuutu: dynamic) {
         val dt = if (edellinen < 0) 0.016 else ((aika - edellinen) / 1000.0).coerceIn(0.0, 0.05)
+        if (edellinen >= 0) ruutuaika += ((aika - edellinen) / 1000.0 - ruutuaika) * 0.05
         edellinen = aika
-        if (ar != null) arKamera(xrRuutu, dt.toFloat()) else huoneKamera()
-        paivita(dt.toFloat())
-        for (t in peli.tapahtumat) {
-            aanet.soita(t, kamera.paikka)
-            t.teksti?.let { ilmoita(it) }
-            if (t.nuoli && (t.laji == Aani.AANTELY || (t.laji == Aani.KIMALLUS && t.teksti == null))) vihjenuoli(t)
+        // The frame loop must never die: if this function threw, three.js would not ask for the next frame and
+        // the camera view would freeze for good. So a frame that fails is counted and the next one tried.
+        try {
+            if (ar != null) arKamera(xrRuutu, dt.toFloat()) else huoneKamera()
+            paivita(dt.toFloat())
+            for (t in peli.tapahtumat) {
+                aanet.soita(t, kamera.paikka)
+                t.teksti?.let { ilmoita(it) }
+                if (t.nuoli && (t.laji == Aani.AANTELY || (t.laji == Aani.KIMALLUS && t.teksti == null))) vihjenuoli(t)
+            }
+            naytaPisteet()
+            naytaVianetsinta(dt.toFloat())
+        } catch (e: Throwable) {
+            if (ruutuVirheita++ == 0) console.error("Tikkujahti: ruutu epäonnistui", e)
+            ruutuVirhe = e.toString().take(140)
         }
-        naytaPisteet()
-        nakyma.piirra()
+        try {
+            nakyma.piirra()
+        } catch (e: Throwable) {
+            if (ruutuVirheita++ == 0) console.error("Tikkujahti: piirto epäonnistui", e)
+            ruutuVirhe = e.toString().take(140)
+        }
     }
+
+    // Fuses round what differs from phone to phone, and the last-resort count of failed frames
+    private val vOsumat = Varoke("osumatesti")
+    private val vAnkkurit = Varoke("ankkurit")
+    private val vSyvyys = Varoke("syvyys")
+    private val vTasot = Varoke("selaimen tasot")
+    private val vTunnistin = Varoke("tunnistin")
+    private val vViivat = Varoke("ääriviivat")
+    private var ruutuVirheita = 0
+    private var ruutuVirhe: String? = null
+    private var ruutuaika = 0.016
+    private var syvyyskuvia = 0
+
+    // The hidden diagnostics view: five quick taps on the level badge. It shows what the game has understood of
+    // the room and which of the phone's features work, so that a screenshot tells what went wrong.
+    private val vianetsinta = el("pre", "vianetsinta", hud)
+    private var vianetsintaAuki = false
+    private var vianetsintaAika = 0f
+    private var napautuksia = 0
+    private var napautusAika = 0.0
+
+    private fun vianetsintaNapautus() {
+        val nyt = js("Date.now()") as Double
+        napautuksia = if (nyt - napautusAika < 600) napautuksia + 1 else 1
+        napautusAika = nyt
+        if (napautuksia >= 5) {
+            napautuksia = 0
+            vianetsintaAuki = !vianetsintaAuki
+            vianetsinta.style.display = if (vianetsintaAuki) "block" else "none"
+            vianetsintaAika = 0f
+        }
+    }
+
+    private fun naytaVianetsinta(dt: Float) {
+        if (!vianetsintaAuki) return
+        vianetsintaAika -= dt
+        if (vianetsintaAika > 0f) return
+        vianetsintaAika = 0.5f
+        val rivit = ArrayList<String>()
+        rivit += "${(1.0 / ruutuaika).toInt()} ruutua/s, ${if (ar != null) "AR" else "huone"}, seuranta ${if (seuranta) "ok" else "HUKASSA"}"
+        if (ar != null) {
+            val y = haku.y
+            rivit += if (y == null) "lattia: ei vielä" else "lattia ${sentit(y)} (${if (haku.arvattu) "arvaus" else "mitattu"}), puhelin +${sentit(kamera.paikka.y - y)} m, aloitettu alusta ${haku.vaihtoja}"
+            rivit += "syvyyskuvia $syvyyskuvia, suunta ${when (xrSyvyys.alhaaltaYlos) { null -> "opettelematta"; true -> "alhaalta"; else -> "ylhäältä" }}, peittokartta ${if (peli.syvyyskartta != null) "on" else "ei"}"
+            rivit += "tunnistin: kuvia ${tunnistin.kuvia}, hylätty ${tunnistin.hylattyja}, pintoja ${tunnistin.tasoja}, ankkureita ${xrAnkkurit.size}"
+            rivit += "osumasäteitä ${osumalahteet.count { it != null }}, osumia nyt ${osumat.count { it != null }}"
+        }
+        rivit += peli.tilanne()
+        for (v in listOf(vOsumat, vAnkkurit, vSyvyys, vTasot, vTunnistin, vViivat)) if (v.virheitaYhteensa > 0) rivit += v.toString()
+        if (ruutuVirheita > 0) rivit += "RUUTUVIRHEITÄ $ruutuVirheita: $ruutuVirhe"
+        vianetsinta.textContent = rivit.joinToString("\n")
+    }
+
+    private fun sentit(x: Float) = ((x * 100).toInt() / 100.0).toString()
 
     /**
      * Something out of view made a sound: an arrow flashes at the edge of the screen towards it. This is how
@@ -368,6 +437,8 @@ class PeliSivu(private val juuri: HTMLElement) {
     private fun rakennaHud() {
         laskuri.textContent = "0"
         naytaPallot()
+        tasomerkki.addEventListener("click", { vianetsintaNapautus() })
+        tasomerkki.addEventListener("beforexrselect", { e: Event -> e.preventDefault() })
         vihje.textContent = VIHJE_HUONE
         val albumi = el("button", "nappi", napit)
         albumi.textContent = "Albumi"
@@ -440,6 +511,7 @@ class PeliSivu(private val juuri: HTMLElement) {
             haku = LattianHaku()
             for (a in xrAnkkurit.toList()) a.irrota()
             tunnistin = Tunnistin(ankkuriTehdas)
+            tunnistin.lattiakartta = peli.maailma.lattiakartta
             xrSyvyys.nollaa()
             osumaLattia = null
             arAika = 0f
@@ -511,6 +583,8 @@ class PeliSivu(private val juuri: HTMLElement) {
         peli.pyristely = true
         peli.tasot = true
         heittoja = 0
+        // The recogniser notes the floor it sees as floor in this game's map
+        tunnistin.lattiakartta = peli.maailma.lattiakartta
     }
 
     /** Reads the phone's pose and lens from WebXR, and keeps looking for the floor. */
@@ -534,21 +608,25 @@ class PeliSivu(private val juuri: HTMLElement) {
         }
         // The room is probed all the time: a fan of rays through the view, each hit a point on some surface.
         // Upward hits find the floor; all of them feed the recogniser, which grows tables, walls and ceilings.
+        // Everything below that asks the browser for more than the phone's pose runs behind a fuse: these
+        // features differ from phone to phone, and none of them may stop the game if it fails.
         var havaittu: Float? = null
-        for (i in osumat.indices) {
-            osumat[i] = null
-            val lahde = osumalahteet[i] ?: continue
-            val tulokset = xrRuutu.getHitTestResults(lahde)
-            if ((tulokset.length as Int) == 0) continue
-            val m = tulokset[0].getPose(tila)?.transform?.matrix
-            if (m == null || m == undefined) continue
-            osumat[i] = V3((m[12] as Double).toFloat(), (m[13] as Double).toFloat(), (m[14] as Double).toFloat())
-            osumaYlos[i] = (m[5] as Double) > 0.9 // the hit pose's y axis is the surface's normal
+        for (i in osumat.indices) osumat[i] = null
+        vOsumat.aja(Unit) {
+            for (i in osumat.indices) {
+                val lahde = osumalahteet[i] ?: continue
+                val tulokset = xrRuutu.getHitTestResults(lahde)
+                if ((tulokset.length as Int) == 0) continue
+                val m = tulokset[0].getPose(tila)?.transform?.matrix
+                if (m == null || m == undefined) continue
+                osumat[i] = V3((m[12] as Double).toFloat(), (m[13] as Double).toFloat(), (m[14] as Double).toFloat())
+                osumaYlos[i] = (m[5] as Double) > 0.9 // the hit pose's y axis is the surface's normal
+            }
         }
         arAika += dt
         nykyRuutu = xrRuutu
         nykyTila = tila
-        for (a in xrAnkkurit.toList()) a.paivita(xrRuutu, tila)
+        vAnkkurit.aja(Unit) { for (a in xrAnkkurit.toList()) a.paivita(xrRuutu, tila) }
         // (while the phone has lost its place, nothing it sees is used)
         if (seuranta) {
             val keski = osumat[0]
@@ -560,15 +638,19 @@ class PeliSivu(private val juuri: HTMLElement) {
             // reads, it tells which figures are behind real things and teaches the recogniser the room
             val nakymaXr = if (asento != null && asento != undefined) asento.views[0] else null
             if (nakymaXr != null && ++syvyysVuoro % 3 == 0) {
-                val tieto = syvyysTieto(xrRuutu, nakymaXr)
-                if (tieto != null) {
-                    xrSyvyys.kopioi(tieto, xrRuutu.session?.depthDataFormat as? String, nakymaXr, arAika)
-                    osumaLattia?.let { xrSyvyys.kalibroi(it) }
-                    if (xrSyvyys.alhaaltaYlos != null) arSyvyys()?.let { y -> havaittu = havaittu?.let { kotlin.math.min(it, y) } ?: y }
+                val nahty = vSyvyys.aja(null as Float?) {
+                    val tieto = syvyysTieto(xrRuutu, nakymaXr)
+                    if (tieto != null) {
+                        syvyyskuvia++
+                        xrSyvyys.kopioi(tieto, xrRuutu.session?.depthDataFormat as? String, nakymaXr, arAika)
+                        osumaLattia?.let { xrSyvyys.kalibroi(it) }
+                        if (xrSyvyys.alhaaltaYlos != null) arSyvyys() else null
+                    } else null
                 }
+                if (nahty != null) havaittu = havaittu?.let { kotlin.math.min(it, nahty) } ?: nahty
             }
         }
-        peli.syvyyskartta = xrSyvyys.kartta(arAika)
+        peli.syvyyskartta = if (vSyvyys.pois) null else xrSyvyys.kartta(arAika)
         haku.ruutu(dt, kamera.paikka, havaittu)
         val lattia = haku.lattia(kamera.paikka) ?: return
         pintaAjastin -= dt
@@ -576,15 +658,15 @@ class PeliSivu(private val juuri: HTMLElement) {
         pintaAjastin = 0.4f
         val pinnat = ArrayList<Pinta>()
         pinnat += lattia
-        pinnat += selaimenTasot(xrRuutu, tila, lattia.keskus.y)
+        pinnat += vTasot.aja(emptyList()) { selaimenTasot(xrRuutu, tila, lattia.keskus.y) }
         // (the recogniser's surfaces where the browser's own plane finder has none)
-        for (t in tunnistin.pinnat(lattia.keskus.y)) {
+        for (t in vTunnistin.aja(emptyList()) { tunnistin.pinnat(lattia.keskus.y) }) {
             val keski = t.pisteTasolta(0f, 0f)
             if (pinnat.none { it.laji == t.laji && kotlin.math.abs(it.etaisyys(keski)) < 0.1f && it.sisalla(keski, 0.1f) }) pinnat += t
         }
         peli.maailma.asetaPinnat(pinnat)
-        peli.maailma.kattoY = tunnistin.kattoY(lattia.keskus.y)
-        piirraAariviivat(pinnat)
+        peli.maailma.kattoY = vTunnistin.aja(null as Float?) { tunnistin.kattoY(lattia.keskus.y) }
+        vViivat.aja(Unit) { piirraAariviivat(pinnat) }
         varjotaso.visible = true
         varjotaso.position.set(lattia.keskus.x.toDouble(), lattia.keskus.y.toDouble(), lattia.keskus.z.toDouble())
         asetaValo(lattia.keskus)

@@ -34,7 +34,13 @@ object ArMaailma {
             it.trackingState == TrackingState.TRACKING && it.subsumedBy == null && it.polygon.remaining() >= 6
         }
         val ylos = tasot.filter { it.type == Plane.Type.HORIZONTAL_UPWARD_FACING }
-        val alin = ylos.filter { ala(it) >= LATTIAN_VAHIMMAISALA }.minOfOrNull { it.centerPose.ty() }
+        // The floor is one the player could be standing on: a phone's height below the phone, and not far off.
+        // Planes of another storey, or of the room below seen down the stairs, are not this floor.
+        val alin = ylos.filter {
+            val alla = kamera.y - it.centerPose.ty()
+            val sivussa = kotlin.math.hypot(it.centerPose.tx() - kamera.x, it.centerPose.tz() - kamera.z) - maxOf(it.extentX, it.extentZ) / 2f
+            ala(it) >= LATTIAN_VAHIMMAISALA && alla > 0.3f && alla < 2.2f && sivussa < 5f
+        }.minOfOrNull { it.centerPose.ty() }
         val lattia = if (alin == null) null else ylos.filter { it.centerPose.ty() < alin + 0.2f }.maxByOrNull { ala(it) }
         // Tables and ceilings by their height above the floor: a second piece of floor ARCore has not yet joined
         // to the first is floor, not a table, and the underside of a table is no ceiling

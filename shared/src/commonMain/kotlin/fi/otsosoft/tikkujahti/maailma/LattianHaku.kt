@@ -25,11 +25,30 @@ class LattianHaku {
     private var aika = 0f
     private var ehdokas: Float? = null
     private var ehdokkaita = 0
+    private var epauskottava = 0f
+    /** How many times the floor has been started over because the phone could not have been above it. */
+    var vaihtoja = 0
+        private set
     private var keskus = V3.NOLLA
     private var pinta: Pinta? = null
 
     fun ruutu(dt: Float, kamera: V3, havaittuY: Float?) {
         aika += dt
+        // A floor the phone could not be standing on is wrong: the player has gone up or down a storey, or the
+        // floor was mistaken. Nobody holds a phone two metres up, or below the floor. Start again from a
+        // guess under the phone, which the next real sighting replaces.
+        val vanha = y
+        if (vanha != null) {
+            val korkeudella = kamera.y - vanha
+            if (korkeudella > LIIAN_KORKEALLA || korkeudella < LIIAN_ALHAALLA) epauskottava += dt else epauskottava = 0f
+            if (epauskottava > MALTTI) {
+                y = kamera.y - OLETUSKORKEUS
+                arvattu = true
+                epauskottava = 0f
+                ehdokas = null
+                vaihtoja++
+            }
+        }
         val nyt = y
         if (havaittuY != null) {
             val alla = kamera.y - havaittuY
@@ -84,6 +103,10 @@ class LattianHaku {
         const val VAHIMMAISKORKEUS = 0.45f
         /** How many times a lower floor has to be seen at the same height before the floor moves there. */
         const val VAHVISTUS = 8
+        /** A phone this far above the floor (m), or this near it, for [MALTTI] seconds is on another floor. */
+        const val LIIAN_KORKEALLA = 2.0f
+        const val LIIAN_ALHAALLA = 0.1f
+        const val MALTTI = 3f
         /** Wide enough that figures a few rooms' corners away still have floor under them. */
         const val SADE = 7.0
     }

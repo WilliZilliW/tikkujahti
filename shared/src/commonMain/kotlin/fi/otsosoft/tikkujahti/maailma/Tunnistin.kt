@@ -88,6 +88,15 @@ class Tunnistin(private val ankkurit: Ankkurit? = null) {
     /** The room's own direction (radians, modulo a right angle) once enough wall has been seen, else null. */
     private var huoneenKulma: Float? = null
 
+    /** Depth images taken in, and how many of them were left out because the phone was moving or had lost its place. */
+    var kuvia = 0
+        private set
+    var hylattyja = 0
+        private set
+    /** Where to note the floor that the depth images see as floor (the height comes from the latest [pinnat]). */
+    var lattiakartta: Lattiakartta? = null
+    private var viimeLattiaY: Float? = null
+
     /** Surfaces known so far (for tests and debugging). */
     val tasoja: Int get() = tasot.size
 
@@ -117,9 +126,16 @@ class Tunnistin(private val ankkurit: Ankkurit? = null) {
         if (ed != null && edE != null) {
             // A camera that jumps has lost its place; one that swings or moves fast blurs the depth
             if ((kamera - ed).pituus > HYPPY) hylkaaAsti = aikaNyt + 0.75f
-            else if (dt in 1e-3f..0.5f && (kulmaValilla(eteen.suunta(), edE.suunta()) / dt > KAANTO || (kamera - ed).pituus / dt > VAUHTI)) return null
+            else if (dt in 1e-3f..0.5f && (kulmaValilla(eteen.suunta(), edE.suunta()) / dt > KAANTO || (kamera - ed).pituus / dt > VAUHTI)) {
+                hylattyja++
+                return null
+            }
         }
-        if (aikaNyt < hylkaaAsti) return null
+        if (aikaNyt < hylkaaAsti) {
+            hylattyja++
+            return null
+        }
+        kuvia++
         ruutu++
         for (t in tasot) t.paivita()
 
@@ -129,6 +145,12 @@ class Tunnistin(private val ankkurit: Ankkurit? = null) {
             sovita(h)
             if (h.suunta == Suunta.YLOS && h.pisteet.size >= 30 && kamera.y - h.o > LattianHaku.VAHIMMAISKORKEUS) {
                 lattia = min(lattia ?: h.o, h.o)
+            }
+            // Floor seen as floor is floor a figure can stand on
+            val ly = viimeLattiaY
+            val kartta = lattiakartta
+            if (kartta != null && ly != null && h.suunta == Suunta.YLOS && abs(h.o - ly) < 0.12f) {
+                for (i in h.pisteet.indices step 2) kartta.merkitse(h.pisteet[i], aikaNyt)
             }
         }
         for (t in tasot) t.paivita()
@@ -536,6 +558,7 @@ class Tunnistin(private val ankkurit: Ankkurit? = null) {
      * walls be continued down to the floor). A surface keeps its [Pinta.id] for as long as it exists.
      */
     fun pinnat(lattiaY: Float?): List<Pinta> {
+        viimeLattiaY = lattiaY
         val ulos = ArrayList<Pinta>()
         for (t in tasot) {
             val ly = lattiaY ?: Float.NaN
@@ -620,7 +643,9 @@ class Tunnistin(private val ankkurit: Ankkurit? = null) {
             val reuna = kupera(tasolla)
             if (reuna.size < 3) continue
             val id = if (indeksi == 0) "t${t.id}" else "t${t.id}-$indeksi"
-            ulos += Pinta(id, laji, keskus, n, u, reuna)
+            // Sure once it is well bigger than the least that counts and has been seen in many images
+            val varmuus = min(ryhma.size / (2.5f * vahimmillaan(laji)), t.havaintoja / 12f).coerceIn(0f, 1f)
+            ulos += Pinta(id, laji, keskus, n, u, reuna, varmuus)
         }
         // Outlines are convex, so the pieces of an L-shaped patch can overlap: overlapping pieces are one
         var yhdistyi = true
@@ -630,7 +655,7 @@ class Tunnistin(private val ankkurit: Ankkurit? = null) {
                 val a = ulos[i]
                 val b = ulos[j]
                 if (b.reuna.any { (x, y) -> a.sisalla(a.pisteTasolta(x, y)) } || a.reuna.any { (x, y) -> b.sisalla(b.pisteTasolta(x, y)) }) {
-                    ulos[i] = Pinta(a.id, laji, keskus, n, u, kupera(a.reuna + b.reuna))
+                    ulos[i] = Pinta(a.id, laji, keskus, n, u, kupera(a.reuna + b.reuna), max(a.varmuus, b.varmuus))
                     ulos.removeAt(j)
                     yhdistyi = true
                     break@loop
@@ -685,7 +710,8 @@ class Tunnistin(private val ankkurit: Ankkurit? = null) {
             val n = if (kaannetty) -normaali else normaali
             val laji = luokittele(n.suunta(), keskus.y, lattiaY) ?: return null
             // Pinta's second axis is normal × x: that is -z of the plane's frame, or +z once the normal is turned
-            return Pinta(id, laji, keskus, n, x, reunaXZ.map { (a, z) -> a to (if (kaannetty) z else -z) })
+            // The platform's plane finders are careful, but not beyond doubt
+            return Pinta(id, laji, keskus, n, x, reunaXZ.map { (a, z) -> a to (if (kaannetty) z else -z) }, 0.8f)
         }
 
         /** What a surface facing [n] at height [y] is, or null if it is the floor itself or of no use. */

@@ -60,6 +60,8 @@ import fi.otsosoft.tikkujahti.peli.Heitto
 import fi.otsosoft.tikkujahti.peli.Kamera
 import fi.otsosoft.tikkujahti.peli.PalloLaji
 import fi.otsosoft.tikkujahti.peli.Reppu
+import fi.otsosoft.tikkujahti.peli.Varoke
+import androidx.compose.ui.text.font.FontFamily
 import fi.otsosoft.tikkujahti.peli.Taso
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.rememberScrollState
@@ -128,6 +130,50 @@ class PeliTila(albumi: Albumi, reppu: Reppu, private val tallenna: (Albumi, Repp
         private set
     private val haku = LattianHaku()
     private var tunnistin: Tunnistin? = null
+
+    // Fuses round what differs from phone to phone
+    private val vSyvyys = Varoke("syvyys")
+    private val vKartta = Varoke("peittokartta")
+    private val vTasot = Varoke("ARCoren tasot")
+    private val vTunnistin = Varoke("tunnistin")
+    private val vVarjot = Varoke("varjot")
+    private var ruutuaika = 0.016f
+    private var lattianLahde = "-"
+    /** Frames that failed altogether, and why the latest did. */
+    var ruutuVirheita = 0
+    var ruutuVirhe: String? = null
+
+    // The hidden diagnostics view: five quick taps on the level badge
+    var vianetsintaAuki = false
+        private set
+    private var napautuksia = 0
+    private var napautusAika = 0L
+
+    fun vianetsintaNapautus() {
+        val nyt = System.currentTimeMillis()
+        napautuksia = if (nyt - napautusAika < 600) napautuksia + 1 else 1
+        napautusAika = nyt
+        if (napautuksia >= 5) {
+            napautuksia = 0
+            vianetsintaAuki = !vianetsintaAuki
+        }
+    }
+
+    /** What the game has understood of the room and which of the phone's features work, for a screenshot. */
+    fun vianetsinta(): String {
+        val rivit = ArrayList<String>()
+        rivit += "${(1f / ruutuaika).toInt()} ruutua/s, seuranta ${if (seuranta) "ok" else "HUKASSA"}"
+        val y = peli.maailma.lattia?.keskus?.y
+        rivit += if (y == null) "lattia: ei vielä" else "lattia ${sentit(y)} ($lattianLahde), puhelin +${sentit(kamera.paikka.y - y)} m, aloitettu alusta ${haku.vaihtoja}"
+        rivit += "peittokartta ${if (peli.syvyyskartta != null) "on" else "ei"}"
+        tunnistin?.let { rivit += "tunnistin: kuvia ${it.kuvia}, hylätty ${it.hylattyja}, pintoja ${it.tasoja}" }
+        rivit += peli.tilanne()
+        for (v in listOf(vSyvyys, vKartta, vTasot, vTunnistin, vVarjot)) if (v.virheitaYhteensa > 0) rivit += v.toString()
+        if (ruutuVirheita > 0) rivit += "RUUTUVIRHEITÄ $ruutuVirheita: $ruutuVirhe"
+        return rivit.joinToString("\n")
+    }
+
+    private fun sentit(x: Float) = ((x * 100).toInt() / 100f).toString()
     private var varjoAjastin = 0f
     private var aika = 0f
     private val varjot = ArrayList<Pair<V3, Float>>()
@@ -138,25 +184,30 @@ class PeliTila(albumi: Albumi, reppu: Reppu, private val tallenna: (Albumi, Repp
         val nyt = frame.timestamp
         val dt = if (edellinen == 0L) 0.016f else ((nyt - edellinen) / 1e9f).coerceIn(0f, 0.05f)
         edellinen = nyt
+        if (dt > 0f) ruutuaika += (dt - ruutuaika) * 0.05f
         seuranta = ArMaailma.kamera(frame.camera, kamera)
         if (!seuranta || dt <= 0f) return
         // The room is learnt from the depth images, beyond the planes ARCore finds by itself; the recogniser
         // keeps its surfaces on ARCore anchors so they follow tracking's corrections
         val tunnistin = this.tunnistin ?: Tunnistin(ArMaailma.ankkurit(session)).also { this.tunnistin = it }
-        val nahtyLattia = ArMaailma.syvyys(frame, kamera, tunnistin)
+        tunnistin.lattiakartta = peli.maailma.lattiakartta
+        // Everything that asks ARCore for more than the phone's pose runs behind a fuse: these features differ
+        // from phone to phone, and none of them may stop the game if it fails
+        val nahtyLattia = vSyvyys.aja(null as Float?) { ArMaailma.syvyys(frame, kamera, tunnistin) }
         // Figures behind real things are hidden: the game decides it per figure from the depth image
-        peli.syvyyskartta = ArMaailma.kartta(frame)
+        peli.syvyyskartta = vKartta.aja(null as fi.otsosoft.tikkujahti.maailma.Syvyyskartta?) { ArMaailma.kartta(frame) }
         // Until ARCore has found the floor, play on one seen in depth or, failing that, a guessed one, so that
         // figures turn up without a wait
         haku.ruutu(dt, kamera.paikka, nahtyLattia)
-        val (pinnat, lattiataso) = ArMaailma.pinnat(session, kamera.paikka, haku.y)
+        val (pinnat, lattiataso) = vTasot.aja(emptyList<fi.otsosoft.tikkujahti.maailma.Pinta>() to (null as Plane?)) { ArMaailma.pinnat(session, kamera.paikka, haku.y) }
         lattia = lattiataso
         val arvaus = if (lattiataso == null) haku.lattia(kamera.paikka) else null
         val lattiaY = lattiataso?.centerPose?.ty() ?: arvaus?.keskus?.y
         val kaikki = ArrayList(pinnat)
         if (arvaus != null) kaikki += arvaus
-        peli.maailma.kattoY = tunnistin.kattoY(lattiaY)
-        for (t in tunnistin.pinnat(lattiaY)) {
+        lattianLahde = if (lattiataso != null) "ARCore" else if (haku.arvattu) "arvaus" else "syvyys"
+        peli.maailma.kattoY = vTunnistin.aja(null as Float?) { tunnistin.kattoY(lattiaY) }
+        for (t in vTunnistin.aja(emptyList()) { tunnistin.pinnat(lattiaY) }) {
             val keski = t.pisteTasolta(0f, 0f)
             if (kaikki.none { it.laji == t.laji && kotlin.math.abs(it.etaisyys(keski)) < 0.1f && it.sisalla(keski, 0.1f) }) kaikki += t
         }
@@ -167,7 +218,7 @@ class PeliTila(albumi: Albumi, reppu: Reppu, private val tallenna: (Albumi, Repp
             varjoAjastin = 1.2f
             aika += 1.2f
             varjot.removeAll { aika - it.second > 90f }
-            for (v in ArMaailma.varjot(frame)) {
+            for (v in vVarjot.aja(emptyList()) { ArMaailma.varjot(frame) }) {
                 if (varjot.none { (it.first - v).pituus < 0.4f } && varjot.size < 8) varjot += v to aika
             }
             peli.maailma.varjot = varjot.map { it.first }
@@ -264,6 +315,8 @@ fun PeliNakyma() {
         }
     }
     var ilmoituksia by remember { mutableIntStateOf(0) }
+    var vianetsinta by remember { mutableStateOf<String?>(null) }
+    var vianetsintaVuoro by remember { mutableIntStateOf(0) }
     var nuolia by remember { mutableIntStateOf(0) }
     var reppuMuutos by remember { mutableIntStateOf(0) }
     var valittu by remember { mutableStateOf(PalloLaji.NORMI) }
@@ -307,8 +360,17 @@ fun PeliNakyma() {
             // The dots that show detected surfaces help until the floor is found, then get in the way
             planeRenderer = lattia == null,
             onSessionUpdated = { session, frame ->
-                tila.ruutu(session, frame, koko)
-                piirtaja.paivita(tila.peli, tila.kadenPaikka(), tila.kadenKoko)
+                // A frame that fails is counted and the next one tried: the game must not stop
+                try {
+                    tila.ruutu(session, frame, koko)
+                    piirtaja.paivita(tila.peli, tila.kadenPaikka(), tila.kadenKoko)
+                } catch (e: Exception) {
+                    tila.ruutuVirheita++
+                    tila.ruutuVirhe = e.toString().take(140)
+                }
+                if (tila.vianetsintaAuki) {
+                    if (++vianetsintaVuoro % 30 == 0 || vianetsinta == null) vianetsinta = tila.vianetsinta()
+                } else vianetsinta = null
                 lattia = tila.lattia
                 pelissa = tila.pelissa
                 keratyt = tila.peli.keratyt
@@ -333,9 +395,18 @@ fun PeliNakyma() {
             }
             Text(
                 "Taso ${tila.peli.taso.numero} · ${tila.peli.albumi.edistys}/${tila.peli.taso.tavoite}",
-                Modifier.align(Alignment.TopStart).padding(top = 44.dp).clip(RoundedCornerShape(50)).background(Color(0xB82A2630)).padding(horizontal = 10.dp, vertical = 3.dp),
+                Modifier.align(Alignment.TopStart).padding(top = 44.dp).clip(RoundedCornerShape(50)).background(Color(0xB82A2630))
+                    .clickable { tila.vianetsintaNapautus() }.padding(horizontal = 10.dp, vertical = 3.dp),
                 color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
             )
+            // Diagnostics: five quick taps on the level badge
+            vianetsinta?.let {
+                Text(
+                    it,
+                    Modifier.align(Alignment.BottomStart).padding(bottom = 96.dp, end = 64.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xC714121A)).padding(8.dp),
+                    color = Color(0xFFD8FFD8), fontSize = 11.sp, lineHeight = 15.sp, fontFamily = FontFamily.Monospace,
+                )
+            }
             // The streak badge shows what the next catch is worth
             if (kerroin > 1) {
                 Text(

@@ -10,6 +10,36 @@ mahdollisimman monta. Peli on siis etsintäpeli: ukkojen ja pallojen pitää oll
 ei tarjoiltuna suoraan eteen. Alussa ei saa joutua tekemään mitään (ei lattian napautusta), ja pelin pitää
 tunnistaa ympäristöä aktiivisesti. Arvioi uudet ominaisuudet tätä vasten.
 
+## Toimintavarmuus (omistajan pyyntö 4.12.2026: varmemmaksi ilman että pelattavuus kärsii)
+Periaate: **peli ei saa olla tunnistuksen eikä minkään laiteominaisuuden armoilla.** Pelkkä puhelimen asento ja
+yksi lattian korkeus riittävät pelaamiseen; kaikki muu on lisää, joka saa pudota pois. Kun lisäät AR-ominaisuuden,
+käy nämä läpi:
+- **Varokkeet** (`peli/Varoke.kt`): kaikki, mikä pyytää alustalta muuta kuin asennon (osumatesti, syvyyskuva,
+  ankkurit, alustan tasot, tunnistin, varjot, ääriviivat), ajetaan `Varoke.aja`n läpi. Viisi virhettä peräkkäin
+  kytkee ominaisuuden pois loppuistunnoksi. Lisäksi koko ruudun käsittely on try/catchissa (`PeliSivu.ruutu`,
+  Androidin `onSessionUpdated`): three.js ei pyydä seuraavaa ruutua, jos käsittelijä heittää, ja kuva jäätyisi.
+- **Lattia seuraa pelaajaa** (`LattianHaku`): jos puhelin on yli 2,0 m lattian yläpuolella tai alle 0,1 m siitä
+  3 s ajan, lattia on väärä (toinen kerros, virhemittaus) ja haku alkaa alusta arvauksesta puhelimen alta
+  (`vaihtoja`). Android valitsee ARCoren lattiatason vain 0,3–2,2 m puhelimen alta ja läheltä.
+- **Paikannuksen hyppy** (`Peli.HYPPY` 0,5 m ruudussa): 4 s ajan ukkoja ja palloja ei poisteta etäisyyden takia,
+  ja muutenkin taakse jäänyt ukko poistuu vasta oltuaan kaukana 3 s (`JATTOAIKA`).
+- **Lattiakartta** (`maailma/Lattiakartta.kt`, `Maailma.lattiakartta`): 25 cm ruudut, joissa lattia tiedetään
+  oikeaksi ja vapaaksi: pelaajan kulkemat kohdat (`Peli.paivita`) ja syvyyskuvassa lattiana nähdyt
+  (`Tunnistin.lattiakartta`). Kun pelaajan lähellä on vähintään `KARTTA_VAHINTAAN` (24) ruutua, ukot ilmestyvät
+  ja kävelevät vain tunnetulle lattialle (`paikkaEtsittava`, `seinaton`); muuten kuten ennen.
+- **Piiloon jäänyt ukko vaihtuu** (`paivitaPeitot`): yli 40 s peitossa ollut ukko poistuu ja tilalle tulee
+  uusi; jos kaikki ukot ovat peitossa, pisimpään ollut vaihtuu jo 8 s jälkeen. Peli ei saa näyttää tyhjältä.
+- **Pinnan varmuus** (`Pinta.varmuus`, `Maailma.KOVA` 0,5 ja `VARMA` 0,7): tunnistimen pinta on varma vasta
+  oltuaan selvästi vähimmäiskokoa isompi ja nähty monessa kuvassa; alustan omat tasot saavat 0,8. Mikä tahansa
+  pinta ohjaa, minne ukot hakeutuvat, mutta pallo kimpoaa vain kovista (`Maailma.kovat`), ja vain varma seinä
+  piilottaa ukon tai kelpaa kiipeilyyn, varma taso pöytäukolle ja varma katto kattoukolle.
+- Kattoukko tulee etsintäpelissä vain, kun katon korkeus tunnetaan (`arvoTyyppi`).
+- **Vianetsintäruutu**: viisi nopeaa napautusta tasomerkkiin (selain ja sovellus). Näyttää ruutunopeuden,
+  seurannan, lattian korkeuden ja lähteen, syvyyskuvien ja hylättyjen määrän, pinnat lajeittain ja kovien
+  osuuden, lattiakartan koon, varokkeiden virheet ja ruutuvirheet (`Peli.tilanne`, `PeliTila.vianetsinta`,
+  `PeliSivu.naytaVianetsinta`). **Pyydä omistajalta kuvakaappaus tästä, kun jokin ei toimi laitteella.**
+Testit: `VarmuusTest`. Laitteella vahvistamatta, kuten muukin AR.
+
 ## Rakenne
 - `shared/` – Kotlin Multiplatform (jvm + js): pelilogiikka, ukot, fysiikka, mallien generointi. Ei alustakoodia.
 - `androidApp/` – ARCore + SceneView (lukittu 4.66.0, `gradle/libs.versions.toml`; SceneView julkaisee lähes

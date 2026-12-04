@@ -23,6 +23,11 @@ class Pinta(
     val normaali: V3,
     uAkseli: V3 = kohtisuora(normaali),
     val reuna: List<Pair<Float, Float>>,
+    /**
+     * How sure it is that the surface is really there, 0…1. Anything known steers where figures go, but only
+     * a sure surface ([Maailma.KOVA]) stops a ball or hides a figure: a phantom must not get in the way of play.
+     */
+    val varmuus: Float = 1f,
 ) {
     val u: V3 = uAkseli.tasolle(normaali).suunta(kohtisuora(normaali))
     val v: V3 = normaali cross u
@@ -164,12 +169,27 @@ class Pinta(
 
 /** All the surfaces known so far. AR platforms replace them as tracking improves. */
 class Maailma {
+    companion object {
+        /** A surface at least this sure is solid. */
+        const val KOVA = 0.5f
+        /** A surface at least this sure may hide a figure or carry one. */
+        const val VARMA = 0.7f
+    }
+
     var pinnat: List<Pinta> = emptyList()
+        private set
+
+    /** The surfaces sure enough to be solid: balls bounce off these. */
+    var kovat: List<Pinta> = emptyList()
         private set
 
     fun asetaPinnat(uudet: List<Pinta>) {
         pinnat = uudet
+        kovat = uudet.filter { it.varmuus >= KOVA }
     }
+
+    /** Floor known to be real and free: walked over, or seen as floor. */
+    val lattiakartta = Lattiakartta()
 
     /** Dark spots the platform has measured from the camera image (points on or near the floor). */
     var varjot: List<V3> = emptyList()

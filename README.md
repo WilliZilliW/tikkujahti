@@ -54,6 +54,12 @@ liikettä ja ilmettä kokeilla napista, myös hidastettuna.
   ukot ja piiloukot hakeutuvat niihin, ja erikoispallot päätyvät niihin. Uusista löydöistä tulee ilmoitus.
 - Selaimen huoneessa: vedä ruudun yläosasta katsellaksesi ympärillesi.
 
+## Jos jokin ei toimi puhelimessa
+
+Napauta ruudun vasemman yläkulman tasomerkkiä ("Taso 1 · 0/5") viisi kertaa nopeasti. Ruudulle tulee
+vianetsintätiedot: lattian korkeus ja mistä se on saatu, mitä pintoja peli on tunnistanut, tuleeko puhelimesta
+syvyyskuvaa ja onko jokin ominaisuus kytkeytynyt pois virheiden takia. Kuvakaappaus siitä kertoo, mistä vika johtuu.
+
 ## Rakenne
 
 Kotlin Multiplatform, kolme osaa:

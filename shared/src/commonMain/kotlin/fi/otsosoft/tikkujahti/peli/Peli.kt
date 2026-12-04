@@ -142,6 +142,14 @@ class Peli(siemen: Int = 1, val albumi: Albumi = Albumi(), val reppu: Reppu = Re
         val dt = dt0.coerceIn(0.0001f, 0.05f)
         tapahtumat.clear()
         val lattia = maailma.lattia
+        kello += dt
+        // A camera that jumps has lost and found its place: for a moment after, distances mean nothing
+        val edellinen = edKamera
+        edKamera = kamera.paikka
+        if (edellinen != null && (kamera.paikka - edellinen).pituus > HYPPY) hyppyTauko = 4f
+        hyppyTauko -= dt
+        // Where the player stands is free floor
+        if (etsinta && lattia != null) maailma.lattiakartta.kuljettu(V3(kamera.paikka.x, lattia.keskus.y, kamera.paikka.z), kello)
         paivitaPeitot(dt, kamera)
 
         // New figures arrive one at a time
@@ -219,7 +227,10 @@ class Peli(siemen: Int = 1, val albumi: Albumi = Albumi(), val reppu: Reppu = Re
             u.katsoja = kamera.paikka
             u.katsojanSuunta = if (etsinta) null else kamera.kehys.eteen
             // Left behind in another room: gone, so that there is always something where the player is now
-            if (etsinta && !u.kiinni && (u.juuri - kamera.paikka).vaakaan().pituus > JATTOMATKA) u.katoa()
+            // (only once it has stayed far for a while, and not just because the phone lost its place for a moment)
+            val kaukana = if (etsinta && !u.kiinni && hyppyTauko <= 0f && (u.juuri - kamera.paikka).vaakaan().pituus > JATTOMATKA) (jattoAjat[u] ?: 0f) + dt else 0f
+            jattoAjat[u] = kaukana
+            if (kaukana > JATTOAIKA) u.katoa()
             var lahin: Pallo? = null
             for (pallo in pallot) {
                 if (pallo.tila != PallonTila.LENTAA) continue
@@ -250,6 +261,26 @@ class Peli(siemen: Int = 1, val albumi: Albumi = Albumi(), val reppu: Reppu = Re
         if (lattia != null) ohjaaLaumoja(dt, kamera, lattia)
         ukot.removeAll { it.valmis }
         reitit.keys.retainAll { it in ukot }
+        jattoAjat.keys.retainAll { it in ukot }
+    }
+
+    private var kello = 0f
+    private var edKamera: V3? = null
+    private var hyppyTauko = 0f
+    private val jattoAjat = HashMap<Ukko, Float>()
+    private var kartallaTilaa = false
+
+    /** The state of the game in a few lines, for the hidden diagnostics view. */
+    fun tilanne(): List<String> {
+        val p = maailma.pinnat
+        fun n(l: PinnanLaji) = p.count { it.laji == l }
+        return listOf(
+            "ukkoja ${ukot.size}, piilossa ${ukot.count { it.peitossa }}, palloja ${pallot.size}, aarteita ${aarteet.size}",
+            "pinnat: seinä ${n(PinnanLaji.SEINA)}, taso ${n(PinnanLaji.POYTA)}, katto ${n(PinnanLaji.KATTO)}, kovia ${maailma.kovat.size}/${p.size}",
+            "paikkoja ${maailma.paikat.size}, varjoja ${maailma.varjot.size}, katto ${maailma.kattoY?.let { (it * 100).toInt() / 100f } ?: "-"}",
+            "lattiaa tunnettu ${maailma.lattiakartta.koko} ruutua, käytössä ${if (kartallaTilaa) "kyllä" else "ei"}",
+            "taso ${taso.numero} ${albumi.edistys}/${taso.tavoite}, etsintä ${if (etsinta) "on" else "ei"}, hyppytauko ${if (hyppyTauko > 0f) "on" else "ei"}",
+        )
     }
 
     // =====================================================================================================
@@ -272,7 +303,7 @@ class Peli(siemen: Int = 1, val albumi: Albumi = Albumi(), val reppu: Reppu = Re
                 r.ajastin -= dt
                 if (r.ajastin > 0f || u.ilmassa) return
                 r.ajastin = 2.5f
-                val seinat = maailma.pinnat.filter { it.laji == PinnanLaji.SEINA && abs(it.normaali.y) < 0.3f }
+                val seinat = maailma.pinnat.filter { it.laji == PinnanLaji.SEINA && abs(it.normaali.y) < 0.3f && it.varmuus >= Maailma.VARMA }
                 for (yritys in 0 until 8) {
                     val seina = seinat.randomOrNull(rnd) ?: return
                     val p = seina.satunnainenPiste(rnd, 0.15f) ?: continue
@@ -344,6 +375,10 @@ class Peli(siemen: Int = 1, val albumi: Albumi = Albumi(), val reppu: Reppu = Re
     /** Works out the room's spots again, and tells the player about the first of each new kind of thing found. */
     private fun tutkiHuone() {
         maailma.paikat = Paikat.etsi(maailma, maailma.varjot)
+        ukot.firstOrNull()?.katsoja?.let { k ->
+            maailma.lattiakartta.siivoa(k, kello)
+            kartallaTilaa = maailma.lattiakartta.tunnettuja(k, 4.5f) >= KARTTA_VAHINTAAN
+        }
         if (!ilmoitaLoydot || maailma.lattia == null) return
         val kamera = ukot.firstOrNull()?.katsoja ?: maailma.lattia!!.keskus
         fun loyto(avain: String, teksti: String) {
@@ -496,7 +531,7 @@ class Peli(siemen: Int = 1, val albumi: Albumi = Albumi(), val reppu: Reppu = Re
         repeat(askelia) {
             val ed = pallo.p
             if (laji == PalloLaji.HAKEUTUVA && pallo.pomppuja == 0) hakeudu(pallo, h)
-            val isku = pallo.askel(h, maailma.pinnat)
+            val isku = pallo.askel(h, maailma.kovat)
             if (isku > 0.35f) {
                 tapahtumat += Tapahtuma(Aani.POMPPU, pallo.p, saturoi(isku / 5f))
                 if (laji == PalloLaji.HIDASTUS && !pallo.lauennut) laukaise(pallo)
@@ -655,7 +690,7 @@ class Peli(siemen: Int = 1, val albumi: Albumi = Albumi(), val reppu: Reppu = Re
 
         // The aim point: the first surface the aiming ray meets, or a spot a few metres out
         var matka = 2.5f
-        for (pinta in maailma.pinnat) {
+        for (pinta in maailma.kovat) {
             val nimittaja = suunta dot pinta.normaali
             if (nimittaja > -1e-4f) continue
             val t = -pinta.etaisyys(kamera.paikka) / nimittaja
@@ -704,7 +739,7 @@ class Peli(siemen: Int = 1, val albumi: Albumi = Albumi(), val reppu: Reppu = Re
         }
         aarteet.removeAll { it.ika > AARTEEN_IKA }
         aarreAjastin -= dt
-        if (etsinta) aarteet.removeAll { (it.paikka - kamera.paikka).vaakaan().pituus > JATTOMATKA + 1f }
+        if (etsinta && hyppyTauko <= 0f) aarteet.removeAll { (it.paikka - kamera.paikka).vaakaan().pituus > JATTOMATKA + 1f }
         if (aarreAjastin > 0f || aarteet.size >= (if (etsinta) 3 else 2)) return
         aarreAjastin = 14f + rnd.nextFloat() * 14f
         // More often than not, the ball that suits a figure that is out right now
@@ -771,8 +806,10 @@ class Peli(siemen: Int = 1, val albumi: Albumi = Albumi(), val reppu: Reppu = Re
      */
     private fun paivitaPeitot(dt: Float, kamera: Kamera) {
         val kartta = syvyyskartta
-        val seinat = maailma.pinnat.filter { it.laji == PinnanLaji.SEINA }
+        // (only walls that are surely there hide a figure: a phantom wall would make it impossible to find)
+        val seinat = maailma.pinnat.filter { it.laji == PinnanLaji.SEINA && it.varmuus >= Maailma.VARMA }
         peittoAjat.keys.retainAll(ukot.toSet())
+        piiloAjat.keys.retainAll(ukot.toSet())
         for (u in ukot) {
             val a = u.asento
             if (u.kiinni || !a.nakyvissa) {
@@ -806,8 +843,20 @@ class Peli(siemen: Int = 1, val albumi: Albumi = Albumi(), val reppu: Reppu = Re
                 }
             }
             peittoAjat[u] = t
+            piiloAjat[u] = if (u.peitossa) (piiloAjat[u] ?: 0f) + dt else 0f
+        }
+        // Nobody can catch what cannot be seen. A figure that has stayed hidden for long gives its place to a
+        // new one, and sooner if every figure there is is hidden, so that the game never looks empty.
+        val vapaat = ukot.filter { !it.kiinni && !it.valmis }
+        val pisin = vapaat.maxByOrNull { piiloAjat[it] ?: 0f } ?: return
+        val aika = piiloAjat[pisin] ?: 0f
+        if (aika > PIILOSSA_ENINTAAN || (aika > KAIKKI_PIILOSSA && vapaat.all { it.peitossa })) {
+            pisin.katoa()
+            ukkoAjastin = min(ukkoAjastin, 0.5f)
         }
     }
+
+    private val piiloAjat = HashMap<Ukko, Float>()
 
     /** Whether the wall [s] stands between [a] and [b]: they are on opposite sides of it, clearly, and the line meets it. */
     private fun seinaValissa(s: Pinta, a: V3, b: V3): Boolean {
@@ -818,7 +867,10 @@ class Peli(siemen: Int = 1, val albumi: Albumi = Albumi(), val reppu: Reppu = Re
     }
 
     /** For the figures: whether the way between two points on the floor is clear of known walls. */
-    private val seinaton: (V3, V3) -> Boolean = { a, b -> esteeton(a + V3.Y * 0.1f, b + V3.Y * 0.1f) }
+    private val seinaton: (V3, V3) -> Boolean = { a, b ->
+        // …and, where enough floor is known, only onto floor known to be real: not into the sofa
+        esteeton(a + V3.Y * 0.1f, b + V3.Y * 0.1f) && (!kartallaTilaa || !etsinta || maailma.lattiakartta.tunnettu(b))
+    }
 
     /** Whether anything known (a wall, a table's side) stands between two points. */
     private fun esteeton(a: V3, b: V3): Boolean {
@@ -844,10 +896,24 @@ class Peli(siemen: Int = 1, val albumi: Albumi = Albumi(), val reppu: Reppu = Re
             val ero = (p - kamera.paikka).vaakaan()
             return ero.pituus in 1.2f..(if (tasot) taso.etaisyys else 4f) && ukot.none { (it.juuri - p).vaakaan().pituus < 0.5f } && esteeton(kamera.paikka, p + V3.Y * 0.15f)
         }
-        val paikat = maailma.paikat.filter { it.lattialla && kelpaa(it.piste) }
+        // Where enough floor is known to be real (walked over, or seen as floor), figures are put only on it
+        val kartta = maailma.lattiakartta
+        val keskus = V3(kamera.paikka.x, lattia.keskus.y, kamera.paikka.z)
+        val kartalta = kartta.tunnettuja(keskus, 4.5f) >= KARTTA_VAHINTAAN
+        val paikat = maailma.paikat.filter { it.lattialla && kelpaa(it.piste) && (!kartalta || kartta.tunnettu(it.piste)) }
         if (paikat.isNotEmpty() && rnd.nextFloat() < (if (tasot) taso.paikoissa else 0.5f)) return lattia.lahinPiste(paikat.random(rnd).piste, 0.06f)
         val piiloon = rnd.nextFloat() < (if (tasot) taso.piilossa else 0.7f)
         val kauimmas = (if (tasot) taso.etaisyys else 4f) - 0.5f
+        if (kartalta) {
+            for (yritys in 0 until 2) {
+                // First where the level wants it (in view or out of it), then anywhere on known floor
+                val p = kartta.satunnainen(rnd, keskus, 1.2f, kauimmas + 0.5f) { q ->
+                    val nakyvissa = kulmaValilla((q - keskus).vaakaan().suunta(eteen), eteen) < nakokentta * (if (piiloon) 1.3f else 0.8f)
+                    (yritys == 1 || nakyvissa != piiloon) && kelpaa(V3(q.x, lattia.keskus.y, q.z))
+                }
+                if (p != null) return lattia.lahinPiste(V3(p.x, lattia.keskus.y, p.z), 0.12f)
+            }
+        }
         for (yritys in 0 until 24) {
             val suunta = kierra(eteen, V3.Y, (rnd.nextFloat() - 0.5f) * 2f * PI.toFloat())
             // Mostly out of view on the hard levels, in plain view on the easy ones
@@ -877,7 +943,10 @@ class Peli(siemen: Int = 1, val albumi: Albumi = Albumi(), val reppu: Reppu = Re
 
     private fun arvoTyyppi(): Tyyppi {
         if (tyypit.size == 1) return tyypit[0]
-        val sallitut = if (tasot) tyypit.filter { it in taso.tyypit } else tyypit
+        var sallitut = if (tasot) tyypit.filter { it in taso.tyypit } else tyypit
+        // Out in the real house a ceiling figure needs a ceiling whose height is known: hanging from thin air
+        // in the middle of the room, it would only look broken
+        if (etsinta && maailma.kattoY == null && maailma.pinnat.none { it.laji == PinnanLaji.KATTO }) sallitut = sallitut.filter { it != Tyyppi.KATTO }
         // One special figure at a time, so that a rare one is an event
         if (ukot.any { it.ulkonako.tyyppi != Tyyppi.TAVALLINEN } || rnd.nextFloat() > (if (tasot) taso.erikoisia else 0.45f) || Tyyppi.TAVALLINEN !in sallitut) {
             if (Tyyppi.TAVALLINEN in sallitut) return Tyyppi.TAVALLINEN
@@ -924,7 +993,7 @@ class Peli(siemen: Int = 1, val albumi: Albumi = Albumi(), val reppu: Reppu = Re
             }
             Tyyppi.KATTO -> {
                 // The real ceiling if one is known here, otherwise one at the measured ceiling height or room height
-                val katto = maailma.pinnat.filter { it.laji == PinnanLaji.KATTO && it.sisalla(p) }.minByOrNull { it.keskus.y }
+                val katto = maailma.pinnat.filter { it.laji == PinnanLaji.KATTO && it.varmuus >= Maailma.VARMA && it.sisalla(p) }.minByOrNull { it.keskus.y }
                     ?: Pinta("oma-katto", PinnanLaji.KATTO, V3(p.x, maailma.kattoY ?: (lattia.keskus.y + OLETUSKATTO), p.z), -V3.Y, V3.X, List(12) { i ->
                         (cos(i * PI / 6) * 1.2).toFloat() to (sin(i * PI / 6) * 1.2).toFloat()
                     }).also { omaKatto = it }
@@ -933,7 +1002,7 @@ class Peli(siemen: Int = 1, val albumi: Albumi = Albumi(), val reppu: Reppu = Re
             Tyyppi.TAVALLINEN -> {
                 // Now and then an ordinary one turns up on a table top instead of the floor
                 val poyta = if (rnd.nextFloat() < 0.22f) maailma.pinnat.filter {
-                    it.laji == PinnanLaji.POYTA && it.ala > 0.12f && (it.keskus - kamera.paikka).pituus < 4f && ukot.none { u -> u.lattia === it }
+                    it.laji == PinnanLaji.POYTA && it.varmuus >= Maailma.VARMA && it.ala > 0.12f && (it.keskus - kamera.paikka).pituus < 4f && ukot.none { u -> u.lattia === it }
                 }.randomOrNull(rnd) else null
                 val pp = poyta?.satunnainenPiste(rnd, 0.1f)
                 if (poyta != null && pp != null) luo(pp, poyta) else luo(p)
@@ -958,6 +1027,16 @@ class Peli(siemen: Int = 1, val albumi: Albumi = Albumi(), val reppu: Reppu = Re
         const val SUURIN_KERROIN = 5
         /** In the searching game, a figure this far behind the player is let go. */
         const val JATTOMATKA = 6.5f
+        /** …once it has been that far for this long, seconds. */
+        const val JATTOAIKA = 3f
+        /** A camera that moves further than this in one frame has lost its place, metres. */
+        const val HYPPY = 0.5f
+        /** Cells of known floor near the player before figures are put only on known floor. */
+        const val KARTTA_VAHINTAAN = 24
+        /** A figure hidden behind something for this long gives way to a new one, seconds. */
+        const val PIILOSSA_ENINTAAN = 40f
+        /** …or this long, if every figure is hidden. */
+        const val KAIKKI_PIILOSSA = 8f
         val SAVU = Vari.hex(0x6B6875)
         /** How long the player has to tap a ball with a struggling figure in it, seconds. */
         const val PYRISTELYAIKA = 2.2f
