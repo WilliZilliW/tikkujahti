@@ -186,7 +186,8 @@ kääntyvät, mutta kaikki laitteella näkyvä on tarkistamatta (ks. "Tarkistett
   tulevat (laskuvarjo, ninja) eivät tule pöydän alle, muut putoavat sen alle vain tilan verran (`tilaa`). Tonttu ja
   piiloukko (`piileva`) aloittavat 85 % ajasta piilopaikasta ja hakeutuvat sellaiseen. **Seinien läpi ei kuljeta:**
   `Ukko.rajaa` (`Peli.rajaaSeiniin`) pysäyttää askeleen ja väistöhypyn seinään, `seinaton` vaatii tunnettua lattiaa
-  koko matkalta, ja pakosuunta kiertää seinät (`pakopaikka`).
+  koko matkalta, ja pakosuunta kiertää seinät (`pakopaikka`). Erikoispallot (`aarteenKohta`) noudattavat
+  samoja sääntöjä: vaihteleva kohta piilopaikassa, 6 viime kohtaa vältetään, ei seinän taakse eikä kalusteen sisään.
 - **Tasot** (`peli/Taso.kt`, `Peli.tasot`, päällä selaimessa ja sovelluksessa; omistajan toive: vaikeustaso
   määrää, miten ukot on piilotettu): taso läpäistään nappaamalla `tavoite` ukkoa (5, 7, 9 … enintään 15).
   Tason mukaan kasvavat: kuinka usein ukko ilmestyy näkymän ulkopuolelle (10 % → 90 %) ja piilopaikkaan,

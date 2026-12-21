@@ -755,24 +755,55 @@ class Peli(siemen: Int = 1, val albumi: Albumi = Albumi(), val reppu: Reppu = Re
         // More often than not, the ball that suits a figure that is out right now
         val sopivat = ukot.filter { !it.kiinni }.mapNotNull { sopivaPallo(it.ulkonako.tyyppi) }.filter { reppu[it] == 0 }
         val laji = if (sopivat.isNotEmpty() && rnd.nextFloat() < 0.65f) sopivat.random(rnd) else PalloLaji.entries[1 + rnd.nextInt(PalloLaji.entries.size - 1)]
-        // Special balls end up where things get lost: nooks, corners, shadows, the tops of tall things
-        val paikat = maailma.paikat.filter { p ->
-            val d = (p.piste - kamera.paikka).vaakaan().pituus
-            d in 0.7f..4f && aarteet.none { (it.paikka - p.piste).pituus < 0.3f } && ukot.none { (it.juuri - p.piste).pituus < 0.25f }
-        }
-        if (paikat.isNotEmpty() && rnd.nextFloat() < 0.6f) {
-            aarteet += Aarre(laji, paikat.random(rnd).piste + V3.Y * 0.07f)
+        val p = aarteenKohta(kamera)
+        if (p == null) {
+            aarreAjastin = 2f // nowhere good just now: try again soon
             return
         }
-        val pinnat = maailma.vaakapinnat
-        for (yritys in 0 until 12) {
-            val pinta = pinnat.randomOrNull(rnd) ?: return
-            val p = pinta.satunnainenPiste(rnd, 0.1f) ?: continue
-            val katsojasta = (p - kamera.paikka).vaakaan().pituus
-            if (katsojasta < 0.7f || katsojasta > 3.5f || ukot.any { (it.juuri - p).pituus < 0.25f }) continue
-            aarteet += Aarre(laji, p + V3.Y * 0.07f)
-            return
+        aarteet += Aarre(laji, p + V3.Y * 0.07f)
+        viimeAarteet.addLast(p)
+        while (viimeAarteet.size > 6) viimeAarteet.removeFirst()
+    }
+
+    /** Where the latest special balls have lain. */
+    private val viimeAarteet = ArrayDeque<V3>()
+
+    /**
+     * Where a special ball turns up. More often than not where things get lost — nooks, corners, shadows, the
+     * tops of tall things — and otherwise anywhere on the floor or a table; but never behind a known wall or
+     * inside the furniture, and not where one has lately been.
+     */
+    private fun aarteenKohta(kamera: Kamera): V3? {
+        val lattia = maailma.lattia ?: return null
+        val kartta = maailma.lattiakartta
+        val keskus = V3(kamera.paikka.x, lattia.keskus.y, kamera.paikka.z)
+        val kartalta = etsinta && kartta.tunnettuja(keskus, 4.5f) >= KARTTA_VAHINTAAN
+        fun viimeisista(p: V3) = viimeAarteet.minOfOrNull { (it - p).pituus } ?: Float.MAX_VALUE
+        fun kelpaa(p: V3): Boolean {
+            if ((p - kamera.paikka).vaakaan().pituus !in 0.7f..4f || viimeisista(p) < UUSI_PAIKKA) return false
+            if (aarteet.any { (it.paikka - p).pituus < 0.5f } || ukot.any { (it.juuri - p).pituus < 0.25f }) return false
+            val lattialla = abs(lattia.etaisyys(p)) < 0.05f
+            return esteeton(kamera.paikka, p + V3.Y * 0.07f) && (!lattialla || !kartalta || kartta.tunnettu(p))
         }
+        // The one that is furthest from the balls already out and the ones before them
+        fun paras(kohdat: List<V3>) = kohdat.maxByOrNull { p ->
+            min(aarteet.minOfOrNull { (it.paikka - p).pituus } ?: 2f, 2f) + 0.6f * min(viimeisista(p), 1.5f) + rnd.nextFloat()
+        }
+        if (rnd.nextFloat() < 0.6f) paras(maailma.paikat.mapNotNull { paikanKohta(it, lattia, ::kelpaa) })?.let { return it }
+        val pinnat = maailma.vaakapinnat.filter { it.laji == PinnanLaji.LATTIA || it.varmuus >= Maailma.VARMA }
+        val kohdat = ArrayList<V3>()
+        for (yritys in 0 until 30) {
+            val pinta = pinnat.randomOrNull(rnd) ?: return null
+            val p = if (kartalta && pinta.laji == PinnanLaji.LATTIA) {
+                val q = kartta.satunnainen(rnd, keskus, 0.7f, 4f) { true } ?: continue
+                irtiSeinista(lattia.lahinPiste(V3(q.x, lattia.keskus.y, q.z) + V3(rnd.nextFloat() - 0.5f, 0f, rnd.nextFloat() - 0.5f) * 0.24f, 0.1f), SEINASTA)
+            } else {
+                irtiSeinista(pinta.satunnainenPiste(rnd, 0.1f) ?: continue, SEINASTA)
+            }
+            if (kelpaa(p)) kohdat += p
+            if (kohdat.size >= 5) break
+        }
+        return paras(kohdat)
     }
 
     // =====================================================================================================
@@ -961,14 +992,15 @@ class Peli(siemen: Int = 1, val albumi: Albumi = Albumi(), val reppu: Reppu = Re
 
     /**
      * A point in a hiding place that passes [ehto]: not always its very middle, or the player soon knows every
-     * spot. In a nook anywhere under the table; at a corner or a shadow somewhere near it.
+     * spot. In a nook anywhere under the table, on a tall thing anywhere on its top; at a corner or a shadow
+     * somewhere near it.
      */
     private fun paikanKohta(paikka: Paikka, lattia: Pinta, ehto: (V3) -> Boolean): V3? {
         val sade = if (paikka.laji == PaikanLaji.VARJO) 0.25f else PAIKAN_SADE
         repeat(8) {
-            val q = paikka.yla?.satunnainenPiste(rnd, 0.08f)
+            val q = paikka.taso?.satunnainenPiste(rnd, 0.08f)
                 ?: (paikka.piste + V3.suunnasta(rnd.nextFloat() * 2f * PI.toFloat()) * (sade * rnd.nextFloat()))
-            val p = irtiSeinista(lattia.lahinPiste(V3(q.x, lattia.keskus.y, q.z), 0.06f), SEINASTA)
+            val p = irtiSeinista(if (paikka.lattialla) lattia.lahinPiste(V3(q.x, lattia.keskus.y, q.z), 0.06f) else q, SEINASTA)
             if (esteeton(paikka.piste + V3.Y * 0.1f, p + V3.Y * 0.1f) && ehto(p)) return p
         }
         return null

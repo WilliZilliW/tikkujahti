@@ -53,6 +53,22 @@ class AsetteluTest {
         val samat: Float get() = tulot.groupingBy { "${(it.p.x * 10).roundToInt()}/${(it.p.z * 10).roundToInt()}" }.eachCount().values.sortedDescending().take(5).sum().toFloat() / tulot.size
     }
 
+    /** The room as the recogniser would know it: surfaces, and the floor seen everywhere but under the sofa. */
+    private fun kalusta(peli: Peli) {
+        var x = -w + 0.05f
+        while (x < w) {
+            var z = -d + 0.05f
+            while (z < d) {
+                if (!sohvassa(V3(x, 0f, z))) peli.maailma.lattiakartta.merkitse(V3(x, 0f, z), 0f)
+                z += 0.12f
+            }
+            x += 0.12f
+        }
+        val haku = LattianHaku()
+        haku.ruutu(1f / 60, paikka, 0f)
+        peli.maailma.asetaPinnat(kiinteat + haku.lattia(paikka)!!)
+    }
+
     private fun mittaa(taso: Int, pelit: IntRange, vain: Tyyppi? = null): Mittaus {
         val tulot = ArrayList<Tulo>()
         val takana = HashMap<Tyyppi, Int>()
@@ -64,18 +80,7 @@ class AsetteluTest {
             peli.etsinta = true
             peli.aarteita = false
             if (vain != null) peli.tyypit = listOf(vain)
-            var x = -w + 0.05f
-            while (x < w) {
-                var z = -d + 0.05f
-                while (z < d) {
-                    if (!sohvassa(V3(x, 0f, z))) peli.maailma.lattiakartta.merkitse(V3(x, 0f, z), 0f)
-                    z += 0.12f
-                }
-                x += 0.12f
-            }
-            val haku = LattianHaku()
-            haku.ruutu(1f / 60, paikka, 0f)
-            peli.maailma.asetaPinnat(kiinteat + haku.lattia(paikka)!!)
+            kalusta(peli)
             val tullut = HashMap<Ukko, Float>()
             for (i in 0 until 60 * 60) {
                 val t = i / 60f
@@ -91,7 +96,7 @@ class AsetteluTest {
                         val yla = p.y < 0.1f && poyta.sisalla(p)
                         tulot += Tulo(
                             u.ulkonako.tyyppi, u.lattia!!.laji, p, k.ruudulla(p + V3.Y * 0.1f).third,
-                            peli.maailma.paikat.any { (it.piste - p).vaakaan().pituus < 0.65f || (it.yla?.sisalla(p) == true) },
+                            peli.maailma.paikat.any { (it.piste - p).vaakaan().pituus < 0.65f || (it.taso?.sisalla(p) == true) },
                             peli.ukot.any { it !== u && (u.ryhma == 0 || it.ryhma != u.ryhma) && kulmaValilla(suunta(it.juuri), suunta(p)) < 0.35f },
                             yla && u.keskipiste.y > 0.7f,
                         )
@@ -164,6 +169,39 @@ class AsetteluTest {
         val tontut = mittaa(2, 1..6, Tyyppi.TONTTU).osuus { it.piilossa }
         val muut = mittaa(2, 1..6, Tyyppi.TAVALLINEN).osuus { it.piilossa }
         assertTrue(tontut > 0.6f && tontut > muut + 0.2f, "tonttuja piilossa $tontut, muita $muut")
+    }
+
+    @Test
+    fun erikoispallotOvatEriPaikoissaJaSaatavilla() {
+        val pallot = ArrayList<V3>()
+        for (siemen in 1..30) {
+            val peli = Peli(siemen, Albumi.lue("TASO=5"))
+            peli.tasot = true
+            peli.etsinta = true
+            kalusta(peli)
+            var ajastin = 0f
+            for (i in 0 until 20 * 180) {
+                val t = i / 20f
+                peli.paivita(1f / 20, Kamera(paikka, Kehys.luo(V3(sin(t * 0.25f), -0.45f, cos(t * 0.25f))), 0.6f, 0.5f))
+                // Each ball lies about for a while, then the player has taken it
+                if (peli.aarteet.isNotEmpty()) ajastin += 1f / 20
+                if (ajastin > 12f) {
+                    ajastin = 0f
+                    pallot += peli.aarteet.removeAt(0).paikka
+                }
+            }
+        }
+        val samat = pallot.groupingBy { "${(it.x * 10).roundToInt()}/${(it.z * 10).roundToInt()}" }.eachCount().values.sortedDescending().take(5).sum().toFloat() / pallot.size
+        val takana = pallot.count { abs(it.x) > w - 0.03f || abs(it.z) > d - 0.03f }
+        val sohvanSisalla = pallot.count { it.y < 0.4f && it.x < -w + 0.65f && abs(it.z) < 0.75f }
+        val ylhaalla = pallot.count { it.y > 0.4f }
+        println("ASETTELU pallot: ${pallot.size}, viidessä yleisimmässä kohdassa $samat, seinän takana $takana, sohvan sisällä $sohvanSisalla, tasoilla $ylhaalla")
+        assertTrue(pallot.size > 100, "palloja tuli vain ${pallot.size}")
+        assertEquals(0, takana, "pallo seinän takana tai seinässä")
+        assertEquals(0, sohvanSisalla, "pallo sohvan sisällä")
+        assertTrue(samat < 0.2f, "pallot tulevat samoihin kohtiin: $samat")
+        assertTrue(ylhaalla > pallot.size / 20, "yhtään palloa ei ole pöydällä eikä sohvalla")
+        assertTrue(pallot.all { (it - paikka).vaakaan().pituus in 0.6f..4.1f })
     }
 
     @Test

@@ -15,7 +15,7 @@ enum class PaikanLaji(val nimi: String) {
 }
 
 /** A spot in the room with some character: figures hide in these and special balls lie in them. */
-class Paikka(val laji: PaikanLaji, val piste: V3, /** The surface overhead (a nook's table), if any. */ val yla: Pinta? = null) {
+class Paikka(val laji: PaikanLaji, val piste: V3, /** The table or shelf the place is under (a nook) or on top of, if any. */ val taso: Pinta? = null) {
     /** On the floor (as opposed to up on some surface). */
     val lattialla: Boolean get() = laji != PaikanLaji.KORKEA
 }
@@ -26,8 +26,8 @@ object Paikat {
         val lattia = m.lattia ?: return emptyList()
         val ly = lattia.keskus.y
         val ulos = ArrayList<Paikka>()
-        fun lisaa(laji: PaikanLaji, p: V3, yla: Pinta? = null) {
-            if (ulos.none { it.laji == laji && (it.piste - p).pituus < 0.35f }) ulos += Paikka(laji, p, yla)
+        fun lisaa(laji: PaikanLaji, p: V3, taso: Pinta? = null) {
+            if (ulos.none { it.laji == laji && (it.piste - p).pituus < 0.35f }) ulos += Paikka(laji, p, taso)
         }
         for (p in m.pinnat) {
             if (p.laji != PinnanLaji.POYTA || p.reuna.isEmpty()) continue
@@ -40,7 +40,7 @@ object Paikat {
                 val alla = V3(keski.x, ly, keski.z)
                 if (lattia.sisalla(alla)) lisaa(PaikanLaji.KOLO, alla, p)
             }
-            if (korkeus > 0.8f) lisaa(PaikanLaji.KORKEA, keski)
+            if (korkeus > 0.8f) lisaa(PaikanLaji.KORKEA, keski, p)
         }
         // Corners: where two walls that are not parallel both come down to the floor
         val seinat = m.pinnat.filter { it.laji == PinnanLaji.SEINA }
