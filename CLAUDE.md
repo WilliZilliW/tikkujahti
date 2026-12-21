@@ -177,6 +177,16 @@ kääntyvät, mutta kaikki laitteella näkyvä on tarkistamatta (ks. "Tarkistett
   on. Lattia on 7 m säteinen kiekko pelaajan mukana (`LattianHaku.SADE`). Kun näkymän ulkopuolella oleva ukko
   ääntelee tai pallo kimaltaa, ruudun reunaan välähtää nuoli sen suuntaan (`Kamera.ruudulla`). Selaimen
   huoneessa etsintä on pois: ukot tulevat pelaajan eteen.
+- **Mihin ukot ilmestyvät** (käyty läpi 21.12.2026 omistajan pyynnöstä, `AsetteluTest` mittaa: satoja ilmestymisiä
+  kalustetussa huoneessa tasoilla 1, 2, 5 ja 9; ajo tulostaa ASETTELU-rivit). `Peli.uusiUkko` arpoo ensin tyypin ja
+  sen, tuleeko ukko näkymän ulkopuolelle (`piiloon`, tason mukaan). Sama toive koskee lattiaa, piilopaikkoja ja
+  pöytiä (`paikkaPoydalta`); ellei sopivaa kohtaa juuri nyt ole, odotetaan enintään 3 kertaa 0,7 s. Piilopaikassa
+  kohta vaihtelee (`paikanKohta`, `PAIKAN_SADE` 0,6 m, kolossa koko pöydän ala), 6 viime kohtaa muistetaan
+  (`UUSI_PAIKKA`), ja ehdokkaista valitaan se, joka on kauimpana muiden ukkojen suunnasta (`hyvyys`). Ylhäältä
+  tulevat (laskuvarjo, ninja) eivät tule pöydän alle, muut putoavat sen alle vain tilan verran (`tilaa`). Tonttu ja
+  piiloukko (`piileva`) aloittavat 85 % ajasta piilopaikasta ja hakeutuvat sellaiseen. **Seinien läpi ei kuljeta:**
+  `Ukko.rajaa` (`Peli.rajaaSeiniin`) pysäyttää askeleen ja väistöhypyn seinään, `seinaton` vaatii tunnettua lattiaa
+  koko matkalta, ja pakosuunta kiertää seinät (`pakopaikka`).
 - **Tasot** (`peli/Taso.kt`, `Peli.tasot`, päällä selaimessa ja sovelluksessa; omistajan toive: vaikeustaso
   määrää, miten ukot on piilotettu): taso läpäistään nappaamalla `tavoite` ukkoa (5, 7, 9 … enintään 15).
   Tason mukaan kasvavat: kuinka usein ukko ilmestyy näkymän ulkopuolelle (10 % → 90 %) ja piilopaikkaan,

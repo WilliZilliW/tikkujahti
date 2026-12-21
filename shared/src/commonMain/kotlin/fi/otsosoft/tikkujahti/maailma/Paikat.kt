@@ -15,7 +15,7 @@ enum class PaikanLaji(val nimi: String) {
 }
 
 /** A spot in the room with some character: figures hide in these and special balls lie in them. */
-class Paikka(val laji: PaikanLaji, val piste: V3) {
+class Paikka(val laji: PaikanLaji, val piste: V3, /** The surface overhead (a nook's table), if any. */ val yla: Pinta? = null) {
     /** On the floor (as opposed to up on some surface). */
     val lattialla: Boolean get() = laji != PaikanLaji.KORKEA
 }
@@ -26,8 +26,8 @@ object Paikat {
         val lattia = m.lattia ?: return emptyList()
         val ly = lattia.keskus.y
         val ulos = ArrayList<Paikka>()
-        fun lisaa(laji: PaikanLaji, p: V3) {
-            if (ulos.none { it.laji == laji && (it.piste - p).pituus < 0.35f }) ulos += Paikka(laji, p)
+        fun lisaa(laji: PaikanLaji, p: V3, yla: Pinta? = null) {
+            if (ulos.none { it.laji == laji && (it.piste - p).pituus < 0.35f }) ulos += Paikka(laji, p, yla)
         }
         for (p in m.pinnat) {
             if (p.laji != PinnanLaji.POYTA || p.reuna.isEmpty()) continue
@@ -38,7 +38,7 @@ object Paikat {
             // High enough to crawl under, low enough to be furniture: there is a nook below
             if (korkeus in 0.5f..1.3f) {
                 val alla = V3(keski.x, ly, keski.z)
-                if (lattia.sisalla(alla)) lisaa(PaikanLaji.KOLO, alla)
+                if (lattia.sisalla(alla)) lisaa(PaikanLaji.KOLO, alla, p)
             }
             if (korkeus > 0.8f) lisaa(PaikanLaji.KORKEA, keski)
         }

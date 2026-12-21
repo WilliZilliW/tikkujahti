@@ -88,6 +88,14 @@ class Ukko(
      * choose to walk through a wall: a figure behind one would vanish behind its stand-in.
      */
     var esteeton: ((V3, V3) -> Boolean)? = null
+    /**
+     * Keeps a step from one world point to another on this side of the known walls: returns where the step
+     * may really end (the game gives this). Whatever moves the figure — a run that swings wide, a dodge —
+     * it does not go through a wall.
+     */
+    var rajaa: ((V3, V3) -> V3)? = null
+    /** How long a walk has been pressing against a wall, seconds. */
+    private var seinaaVasten = 0f
     /** Behind something real as seen from the player (the game decides this, see Peli.paivitaPeitot): not drawn. */
     var peitossa = false
     /** World height of the real floor, where a knocked figure falls to. */
@@ -995,7 +1003,27 @@ class Ukko(
             }
         }
 
+        val ennen = juuriL
         juuriL += nopeus * dt
+        // Stay on this side of the walls (on walls and ceilings the figure's space is another one)
+        val raja = rajaa
+        if (raja != null && alusta == null && istumaan == null && nopeus != V3.NOLLA) {
+            val sallittu = raja(ennen, juuriL)
+            val tyonto = (sallittu - juuriL).vaakaan()
+            if (tyonto.pituus > 1e-5f) {
+                juuriL += tyonto
+                val n = tyonto.suunta(V3.NOLLA)
+                nopeus = nopeus - n * min(0f, nopeus dot n)
+                // A walk that only pushes at the wall gets nowhere: give it up
+                seinaaVasten += dt
+                if (seinaaVasten > 0.5f && poistuu < 0f && (toiminto == Toiminto.KAVELEE || toiminto == Toiminto.JUOKSEE)) {
+                    seinaaVasten = 0f
+                    kohde = null
+                }
+            } else {
+                seinaaVasten = 0f
+            }
+        }
         // Stay on the floor
         pintaL?.let { l ->
             // (one going to sit on the edge is allowed right up to it)

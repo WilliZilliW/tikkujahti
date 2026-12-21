@@ -2,6 +2,7 @@ package fi.otsosoft.tikkujahti.peli
 
 import fi.otsosoft.tikkujahti.maailma.Maailma
 import fi.otsosoft.tikkujahti.maailma.PaikanLaji
+import fi.otsosoft.tikkujahti.maailma.Paikka
 import fi.otsosoft.tikkujahti.maailma.Syvyyskartta
 import fi.otsosoft.tikkujahti.maailma.Paikat
 import fi.otsosoft.tikkujahti.maailma.PinnanLaji
@@ -247,7 +248,7 @@ class Peli(siemen: Int = 1, val albumi: Albumi = Albumi(), val reppu: Reppu = Re
                 u.katoa()
             } else if (u.ulkonako.tyyppi != Tyyppi.TAVALLINEN && tyypit.size > 1 && u.ika > (if (tasot) taso.vierailu else VIERAILU) && !u.kiinni && !u.ilmassa && lahin == null) {
                 val pois = (u.juuri - kamera.paikka).vaakaan().suunta(V3.Z)
-                u.pakene(u.juuri + (if (u.seinalla) V3.Y * 0.6f else pois * 1.2f))
+                u.pakene(if (u.seinalla) u.juuri + V3.Y * 0.6f else pakopaikka(u.juuri, pois, 1.2f))
             }
             if (u.ulkonako.tyyppi == Tyyppi.KIIPEILIJA || u.ulkonako.tyyppi == Tyyppi.NINJA) ohjaaKiipeilijaa(u, dt, lattia)
             istuta(u, dt)
@@ -311,7 +312,7 @@ class Peli(siemen: Int = 1, val albumi: Albumi = Albumi(), val reppu: Reppu = Re
                     val lahto = juurella + seina.normaali.vaakaan().suunta() * 0.07f
                     // The wall has to come down to the floor here, with free floor in front of it
                     if (!lattia.sisalla(lahto) || !seina.sisalla(juurella + V3.Y * 0.1f)) continue
-                    if (abs(seina.etaisyys(juurella)) > 0.05f || (lahto - u.juuri).pituus > 3.5f) continue
+                    if (abs(seina.etaisyys(juurella)) > 0.05f || (lahto - u.juuri).pituus > 3.5f || !seinaton(u.juuri, lahto)) continue
                     r.seina = seina.id
                     r.kohta = lahto
                     r.vaihe = 1
@@ -398,14 +399,18 @@ class Peli(siemen: Int = 1, val albumi: Albumi = Albumi(), val reppu: Reppu = Re
         }
     }
 
-    /** Shy figures and the invisible one slip off to corners, nooks and shadows, and peek out from there. */
+    /** Shy figures, the elf and the invisible one slip off to corners, nooks and shadows, and peek out from there. */
     private fun piilota(u: Ukko, dt: Float) {
         val tyyppi = u.ulkonako.tyyppi
-        val ujo = tyyppi == Tyyppi.PIILO || (tyyppi == Tyyppi.TAVALLINEN && u.ulkonako.luonne.ujous > 0.6f)
+        val ujo = piileva(tyyppi) || (tyyppi == Tyyppi.TAVALLINEN && u.ulkonako.luonne.ujous > 0.6f)
         if (!ujo || !u.omatoiminen || u.toiminto != Toiminto.SEISOO || u.ilmassa || u.lattia?.laji != PinnanLaji.LATTIA) return
+        val lattia = u.lattia ?: return
         if (rnd.nextFloat() > dt * 0.2f) return
         val paikka = maailma.paikat.filter { it.lattialla && (it.piste - u.juuri).pituus in 0.25f..3f }.minByOrNull { (it.piste - u.juuri).pituus } ?: return
-        u.meneKohti(paikka.piste, u.ulkonako.luonne.ujous > 0.85f)
+        if ((paikka.piste - u.juuri).pituus < PAIKAN_SADE) return // hidden already
+        val kohta = paikanKohta(paikka, lattia) { seinaton(u.juuri, it) && tilaa(it, lattia) > u.m.pituus } ?: return
+        if (u.koti != null) u.koti = kohta // it stays there
+        u.meneKohti(kohta, u.ulkonako.luonne.ujous > 0.85f)
     }
 
     /** A herd moves as one: every few seconds the whole group heads for a new spot. */
@@ -422,12 +427,16 @@ class Peli(siemen: Int = 1, val albumi: Albumi = Albumi(), val reppu: Reppu = Re
             val kohde = (if (etsinta) {
                 // The herd roams around where it is, not after the player
                 val keski = jasenet.fold(V3.NOLLA) { a, u -> a + u.juuri } / jasenet.size.toFloat()
-                lattia.lahinPiste(keski + V3.suunnasta(rnd.nextFloat() * 6.28f) * (0.4f + rnd.nextFloat() * 0.8f), 0.12f)
+                (0 until 12).firstNotNullOfOrNull {
+                    irtiSeinista(lattia.lahinPiste(keski + V3.suunnasta(rnd.nextFloat() * 6.28f) * (0.4f + rnd.nextFloat() * 0.8f), 0.12f), 0.2f)
+                        .takeIf { k -> jasenet.all { u -> seinaton(u.juuri, k) } }
+                }
             } else paikkaNakyvissa(kamera, lattia, emptyList())) ?: continue
             val juosten = rnd.nextFloat() < 0.4f
             for ((k, u) in jasenet.withIndex()) {
                 val kulma = k * 2f * PI.toFloat() / 3f + ryhma
-                u.meneKohti(lattia.lahinPiste(kohde + V3.suunnasta(kulma) * 0.13f, 0.06f), juosten)
+                val oma = irtiSeinista(lattia.lahinPiste(kohde + V3.suunnasta(kulma) * 0.13f, 0.06f), SEINASTA)
+                u.meneKohti(if (seinaton(u.juuri, oma)) oma else kohde, juosten)
             }
         }
     }
@@ -465,11 +474,12 @@ class Peli(siemen: Int = 1, val albumi: Albumi = Albumi(), val reppu: Reppu = Re
         val alas = lattia.lahinPiste(V3(pallo.p.x, lattia.keskus.y, pallo.p.z), 0.06f)
         val u = Ukko(seuraavaId++, vanha.ulkonako, alas, suuntakulma((alas - kamera.paikka).vaakaan()), rnd.nextInt(), alkuKorkeus = (pallo.p.y - alas.y).coerceAtLeast(0.02f))
         u.esteeton = seinaton
+        u.rajaa = seinanTaakseEi
         u.lattia = lattia
         u.maanTaso = lattia.keskus.y
         u.katsoja = kamera.paikka
         ukot += u
-        u.pakene(alas + (alas - kamera.paikka).vaakaan().suunta(V3.Z) * 1.5f)
+        u.pakene(pakopaikka(alas, (alas - kamera.paikka).vaakaan().suunta(V3.Z), 1.5f))
     }
 
     private fun palaa(pallo: Pallo, dt: Float, kamera: Kamera) {
@@ -621,7 +631,7 @@ class Peli(siemen: Int = 1, val albumi: Albumi = Albumi(), val reppu: Reppu = Re
             for (toinen in ukot) {
                 if (toinen.ryhma != u.ryhma || toinen.kiinni) continue
                 val pois = (toinen.juuri - (u.katsoja ?: kohta)).vaakaan().suunta(V3.Z)
-                toinen.pakene(toinen.juuri + kierra(pois, V3.Y, (rnd.nextFloat() - 0.5f) * 1.6f) * 1.5f)
+                toinen.pakene(pakopaikka(toinen.juuri, kierra(pois, V3.Y, (rnd.nextFloat() - 0.5f) * 1.6f), 1.5f))
             }
         }
         return true
@@ -788,7 +798,7 @@ class Peli(siemen: Int = 1, val albumi: Albumi = Albumi(), val reppu: Reppu = Re
             p.lattialla && ero.pituus in 0.8f..4.5f && (etsinta || (ero.suunta() dot eteen) > 0.3f) && ukot.none { (it.juuri - p.piste).pituus < 0.3f }
         }
         val varjot = paikat.filter { it.laji == PaikanLaji.VARJO }
-        return (if (varjot.isNotEmpty() && rnd.nextFloat() < 0.7f) varjot else paikat).randomOrNull(rnd)?.piste?.let { lattia.lahinPiste(it, 0.06f) }
+        return (if (varjot.isNotEmpty() && rnd.nextFloat() < 0.7f) varjot else paikat).randomOrNull(rnd)?.let { paikka -> paikanKohta(paikka, lattia) { tuoreus(it) > UUSI_PAIKKA } }
     }
 
     /** The platform's latest depth image, where it gives one: figures behind real things are hidden by it. */
@@ -868,8 +878,14 @@ class Peli(siemen: Int = 1, val albumi: Albumi = Albumi(), val reppu: Reppu = Re
 
     /** For the figures: whether the way between two points on the floor is clear of known walls. */
     private val seinaton: (V3, V3) -> Boolean = { a, b ->
-        // …and, where enough floor is known, only onto floor known to be real: not into the sofa
-        esteeton(a + V3.Y * 0.1f, b + V3.Y * 0.1f) && (!kartallaTilaa || !etsinta || maailma.lattiakartta.tunnettu(b))
+        // …and, where enough floor is known, only over floor known to be real: not into the sofa nor through it
+        esteeton(a + V3.Y * 0.1f, b + V3.Y * 0.1f) && (!kartallaTilaa || !etsinta || lattiaaPitkin(a, b))
+    }
+
+    /** Whether the way from [a] to [b] stays on known floor. (Where it starts does not matter: the way out is always free.) */
+    private fun lattiaaPitkin(a: V3, b: V3): Boolean {
+        val n = ((b - a).pituus / 0.15f).toInt() + 1
+        return (1..n).all { maailma.lattiakartta.tunnettu(lerp(a, b, it.toFloat() / n)) }
     }
 
     /** Whether anything known (a wall, a table's side) stands between two points. */
@@ -886,41 +902,164 @@ class Peli(siemen: Int = 1, val albumi: Albumi = Albumi(), val reppu: Reppu = Re
     }
 
     /**
-     * A spot for a figure to be found at: somewhere around the player, most often out of view and by choice
-     * in one of the room's corners, nooks and shadows, but not behind a known wall.
+     * Where a step from [a] to [b] on the floor may end: no nearer than [vara] to a solid wall, on the side it
+     * started from. A figure found just behind a wall is let back in front, because the walls themselves shift
+     * a little as AR measures them better.
      */
-    private fun paikkaEtsittava(kamera: Kamera, lattia: Pinta): V3? {
+    private fun rajaaSeiniin(a: V3, b: V3, vara: Float): V3 {
+        val seinat = maailma.kovat
+        var p = b
+        val enintaan = (b - a).pituus + 0.02f // eases out of a wall that moved, instead of jumping
+        repeat(2) { // twice, for corners
+            for (s in seinat) {
+                if (s.laji != PinnanLaji.SEINA) continue
+                val puoli = if (s.etaisyys(a) > -0.15f) 1f else -1f
+                val d = s.etaisyys(p) * puoli
+                if (d >= vara || d < -0.3f || !s.sisalla(p + V3.Y * 0.1f)) continue
+                p += s.normaali.vaakaan().suunta(V3.NOLLA) * (puoli * min(vara - d, enintaan))
+            }
+        }
+        return p
+    }
+
+    private val seinanTaakseEi: (V3, V3) -> V3 = { a, b -> rajaaSeiniin(a, b, 0.05f) }
+
+    /** [p] moved to at least [vara] from the walls next to it. */
+    private fun irtiSeinista(p: V3, vara: Float): V3 {
+        var q = p
+        repeat(2) {
+            for (s in maailma.pinnat) {
+                if (s.laji != PinnanLaji.SEINA) continue
+                val d = s.etaisyys(q)
+                if (d in -0.05f..vara && s.sisalla(q + V3.Y * 0.1f)) q += s.normaali.vaakaan().suunta(V3.NOLLA) * (vara - d)
+            }
+        }
+        return q
+    }
+
+    /** Somewhere to flee to, about the way [pois]: a way with no wall across it, if there is one. */
+    private fun pakopaikka(mista: V3, pois: V3, matka: Float): V3 =
+        floatArrayOf(0f, 0.6f, -0.6f, 1.2f, -1.2f, 1.8f, -1.8f).map { mista + kierra(pois, V3.Y, it) * matka }
+            .firstOrNull { esteeton(mista + V3.Y * 0.1f, it + V3.Y * 0.1f) } ?: (mista + pois * matka)
+
+    /** Free height above the floor at [p]: up to the lowest table or shelf there. */
+    private fun tilaa(p: V3, lattia: Pinta): Float = maailma.pinnat
+        .filter { it.laji == PinnanLaji.POYTA && it.sisalla(p, 0.1f) }
+        .minOfOrNull { it.keskus.y - lattia.keskus.y } ?: Float.MAX_VALUE
+
+    /** The kinds that live in hiding. */
+    private fun piileva(t: Tyyppi) = t == Tyyppi.PIILO || t == Tyyppi.TONTTU
+
+    /** How many times in a row a new figure has waited for the kind of spot its level wants. */
+    private var paikkaaOdotettu = 0
+
+    /** Where the latest figures turned up. */
+    private val viimeKohdat = ArrayDeque<V3>()
+
+    /** How far [p] is from where figures have lately turned up. */
+    private fun tuoreus(p: V3): Float = viimeKohdat.minOfOrNull { (it - p).vaakaan().pituus } ?: Float.MAX_VALUE
+
+    /**
+     * A point in a hiding place that passes [ehto]: not always its very middle, or the player soon knows every
+     * spot. In a nook anywhere under the table; at a corner or a shadow somewhere near it.
+     */
+    private fun paikanKohta(paikka: Paikka, lattia: Pinta, ehto: (V3) -> Boolean): V3? {
+        val sade = if (paikka.laji == PaikanLaji.VARJO) 0.25f else PAIKAN_SADE
+        repeat(8) {
+            val q = paikka.yla?.satunnainenPiste(rnd, 0.08f)
+                ?: (paikka.piste + V3.suunnasta(rnd.nextFloat() * 2f * PI.toFloat()) * (sade * rnd.nextFloat()))
+            val p = irtiSeinista(lattia.lahinPiste(V3(q.x, lattia.keskus.y, q.z), 0.06f), SEINASTA)
+            if (esteeton(paikka.piste + V3.Y * 0.1f, p + V3.Y * 0.1f) && ehto(p)) return p
+        }
+        return null
+    }
+
+    /** Whether [p] is where the player is looking — or, with [reilusti], anywhere near it. */
+    private fun katseessa(p: V3, kamera: Kamera, reilusti: Boolean): Boolean {
         val eteen = kamera.kehys.eteen.vaakaan().suunta(V3.Z)
         val nakokentta = atan(kamera.tanPuoliFov * kamera.kuvasuhde)
-        fun kelpaa(p: V3): Boolean {
-            val ero = (p - kamera.paikka).vaakaan()
-            return ero.pituus in 1.2f..(if (tasot) taso.etaisyys else 4f) && ukot.none { (it.juuri - p).vaakaan().pituus < 0.5f } && esteeton(kamera.paikka, p + V3.Y * 0.15f)
-        }
+        return kulmaValilla((p - kamera.paikka).vaakaan().suunta(eteen), eteen) < nakokentta * (if (reilusti) 1.3f else 0.8f)
+    }
+
+    /** How good a spot is for a new figure: away from the others as the player sees it, and not a spot used lately. */
+    private fun hyvyys(p: V3, kamera: Kamera): Float {
+        val suunta = (p - kamera.paikka).vaakaan().suunta(V3.Z)
+        val kulma = ukot.minOfOrNull { kulmaValilla((it.juuri - kamera.paikka).vaakaan().suunta(V3.Z), suunta) } ?: 1.5f
+        return min(kulma, 1.5f) + 0.6f * min(tuoreus(p), 1.5f) + rnd.nextFloat() * 0.5f
+    }
+
+    /**
+     * A spot for a figure to be found at: somewhere around the player, where the level wants it (out of view
+     * when [piiloon]), by choice in one of the room's corners, nooks and shadows, but not behind a known wall.
+     * With [avoin] nothing may be overhead: that figure comes from above.
+     */
+    private fun paikkaEtsittava(kamera: Kamera, lattia: Pinta, tyyppi: Tyyppi, piiloon: Boolean, avoin: Boolean): V3? {
+        val pituus = if (tyyppi == Tyyppi.ISO) 0.48f else 0.34f
+        val kauimmas = if (tasot) taso.etaisyys else 4f
         // Where enough floor is known to be real (walked over, or seen as floor), figures are put only on it
         val kartta = maailma.lattiakartta
         val keskus = V3(kamera.paikka.x, lattia.keskus.y, kamera.paikka.z)
         val kartalta = kartta.tunnettuja(keskus, 4.5f) >= KARTTA_VAHINTAAN
-        val paikat = maailma.paikat.filter { it.lattialla && kelpaa(it.piste) && (!kartalta || kartta.tunnettu(it.piste)) }
-        if (paikat.isNotEmpty() && rnd.nextFloat() < (if (tasot) taso.paikoissa else 0.5f)) return lattia.lahinPiste(paikat.random(rnd).piste, 0.06f)
-        val piiloon = rnd.nextFloat() < (if (tasot) taso.piilossa else 0.7f)
-        val kauimmas = (if (tasot) taso.etaisyys else 4f) - 0.5f
-        if (kartalta) {
-            for (yritys in 0 until 2) {
-                // First where the level wants it (in view or out of it), then anywhere on known floor
-                val p = kartta.satunnainen(rnd, keskus, 1.2f, kauimmas + 0.5f) { q ->
-                    val nakyvissa = kulmaValilla((q - keskus).vaakaan().suunta(eteen), eteen) < nakokentta * (if (piiloon) 1.3f else 0.8f)
-                    (yritys == 1 || nakyvissa != piiloon) && kelpaa(V3(q.x, lattia.keskus.y, q.z))
+        fun kelpaa(p: V3): Boolean {
+            if ((p - kamera.paikka).vaakaan().pituus !in 1.2f..kauimmas) return false
+            if (ukot.any { (it.juuri - p).vaakaan().pituus < 0.5f } || !esteeton(kamera.paikka, p + V3.Y * 0.15f)) return false
+            val tila = tilaa(p, lattia)
+            return if (avoin) tila == Float.MAX_VALUE else tila > pituus
+        }
+        // The hiders almost always start in a hiding place, others as often as the level says
+        val paikoissa = max(if (tasot) taso.paikoissa else 0.5f, if (piileva(tyyppi)) 0.85f else 0f)
+        if (rnd.nextFloat() < paikoissa) {
+            maailma.paikat.filter { it.lattialla }
+                .mapNotNull { paikka -> paikanKohta(paikka, lattia) { kelpaa(it) && tuoreus(it) > UUSI_PAIKKA && (piileva(tyyppi) || katseessa(it, kamera, piiloon) != piiloon) && (!kartalta || kartta.tunnettu(it)) } }
+                .maxByOrNull { hyvyys(it, kamera) }?.let { return it }
+        }
+        val ehdokkaat = ArrayList<V3>()
+        for (yritys in 0 until 2) {
+            // First where the level wants it (in view or out of it), then anywhere
+            fun sopii(p: V3) = kelpaa(p) && (yritys == 1 || katseessa(p, kamera, piiloon) != piiloon)
+            for (k in 0 until (if (kartalta) 10 else 40)) {
+                val q = if (kartalta) {
+                    kartta.satunnainen(rnd, keskus, 1.2f, kauimmas) { sopii(V3(it.x, lattia.keskus.y, it.z)) } ?: break
+                } else {
+                    keskus + kierra(kamera.kehys.eteen.vaakaan().suunta(V3.Z), V3.Y, (rnd.nextFloat() - 0.5f) * 2f * PI.toFloat()) * (1.4f + rnd.nextFloat() * (kauimmas - 1.6f).coerceAtLeast(0.3f))
                 }
-                if (p != null) return lattia.lahinPiste(V3(p.x, lattia.keskus.y, p.z), 0.12f)
+                // (known floor comes in cells: anywhere in the cell, not always its middle)
+                val hajonta = if (kartalta) V3(rnd.nextFloat() - 0.5f, 0f, rnd.nextFloat() - 0.5f) * 0.24f else V3.NOLLA
+                val p = irtiSeinista(lattia.lahinPiste(V3(q.x, lattia.keskus.y, q.z) + hajonta, 0.12f), SEINASTA)
+                if (sopii(p)) ehdokkaat += p
+                if (ehdokkaat.size >= 8) break
+            }
+            if (ehdokkaat.isNotEmpty()) {
+                paikkaaOdotettu = 0
+                return ehdokkaat.maxByOrNull { hyvyys(it, kamera) }
+            }
+            // No such spot just now — the player is facing the sofa, say. Better to wait a moment for them to
+            // turn than to put the figure where the level does not want it; but not for long.
+            if (yritys == 0 && paikkaaOdotettu < 3) {
+                paikkaaOdotettu++
+                ukkoAjastin = 0.7f
+                return null
             }
         }
-        for (yritys in 0 until 24) {
-            val suunta = kierra(eteen, V3.Y, (rnd.nextFloat() - 0.5f) * 2f * PI.toFloat())
-            // Mostly out of view on the hard levels, in plain view on the easy ones
-            val nakyvissa = kulmaValilla(suunta, eteen) < nakokentta * (if (piiloon) 1.3f else 0.8f)
-            if (yritys < 16 && nakyvissa == piiloon) continue
-            val p = lattia.lahinPiste(V3(kamera.paikka.x, lattia.keskus.y, kamera.paikka.z) + suunta * (1.5f + rnd.nextFloat() * (kauimmas - 1.5f).coerceAtLeast(0.3f)), 0.12f)
-            if (kelpaa(p)) return p
+        return null
+    }
+
+    /**
+     * A spot on a table top (or a seat, a shelf) with room on it, or null. In the searching game it has to be as
+     * near, as clear of walls and as much in or out of view as the level wants of any other spot.
+     */
+    private fun paikkaPoydalta(kamera: Kamera, piiloon: Boolean): Pair<V3, Pinta>? {
+        val poydat = maailma.pinnat.filter {
+            it.laji == PinnanLaji.POYTA && it.varmuus >= Maailma.VARMA && it.ala > 0.12f && (it.keskus - kamera.paikka).pituus < 5f && ukot.none { u -> u.lattia?.id == it.id }
+        }
+        val poyta = poydat.randomOrNull(rnd) ?: return null
+        repeat(8) {
+            val p = poyta.satunnainenPiste(rnd, 0.1f) ?: return null
+            if (!etsinta) return p to poyta
+            val matka = (p - kamera.paikka).vaakaan().pituus
+            if (matka in 1.2f..(if (tasot) taso.etaisyys else 4f) && katseessa(p, kamera, piiloon) != piiloon &&
+                tuoreus(p) > UUSI_PAIKKA && esteeton(kamera.paikka, p + V3.Y * 0.1f)
+            ) return p to poyta
         }
         return null
     }
@@ -964,29 +1103,39 @@ class Peli(siemen: Int = 1, val albumi: Albumi = Albumi(), val reppu: Reppu = Re
     }
 
     private fun uusiUkko(kamera: Kamera, lattia: Pinta) {
-        val p = (if (etsinta) paikkaEtsittava(kamera, lattia) else paikkaNakyvissa(kamera, lattia, ukot)) ?: return
+        val tyyppi = arvoTyyppi()
+        // Whether this one is to be out of the player's view: on the hard levels most are, on the first hardly any
+        val piiloon = rnd.nextFloat() < (if (tasot) taso.piilossa else 0.7f)
+        val poydalla = if (tyyppi == Tyyppi.TAVALLINEN && rnd.nextFloat() < 0.22f) paikkaPoydalta(kamera, piiloon) else null
+        val avoin = tyyppi == Tyyppi.LASKUVARJO || tyyppi == Tyyppi.NINJA
+        val p = poydalla?.first ?: (if (etsinta) paikkaEtsittava(kamera, lattia, tyyppi, piiloon, avoin) else paikkaNakyvissa(kamera, lattia, ukot)) ?: return
         var vari = rnd.nextInt(Ulkonako.VARIT.size)
         if (vari == edellinenVari) vari = (vari + 1) % Ulkonako.VARIT.size
         edellinenVari = vari
-        val tyyppi = arvoTyyppi()
         fun luo(paikka: V3, pinta: Pinta = lattia, korkeus: Float? = null): Ukko {
             var ulkonako = luoUlkonako(tyyppi, Ulkonako.VARIT[vari], rnd)
             // Higher up, every figure is a little quicker to dodge
             if (tasot) ulkonako = ulkonako.copy(luonne = ulkonako.luonne.copy(vaistotaito = (ulkonako.luonne.vaistotaito + taso.vaistolisa).coerceAtMost(1f)))
-            val u = Ukko(seuraavaId++, ulkonako, paikka, suuntakulma((kamera.paikka - paikka).vaakaan()), rnd.nextInt(), alkuKorkeus = korkeus, pinta = pinta)
+            // Figures arrive with a little drop; under a table only from as high as there is room
+            val tila = if (pinta === lattia) tilaa(paikka, lattia) else Float.MAX_VALUE
+            val tulokorkeus = if (tila < ulkonako.mitat.pituus * 2.2f && tyyppi != Tyyppi.LASKUVARJO) (tila - ulkonako.mitat.pituus - 0.03f).coerceAtLeast(0.02f) else null
+            val u = Ukko(seuraavaId++, ulkonako, paikka, suuntakulma((kamera.paikka - paikka).vaakaan()), rnd.nextInt(), alkuKorkeus = korkeus ?: tulokorkeus, pinta = pinta)
             u.maanTaso = lattia.keskus.y
             u.katsoja = kamera.paikka
             u.esteeton = seinaton
+            u.rajaa = seinanTaakseEi
             // To be looked for, a figure has to stay somewhere (the wall climbers have their own routes)
             if (etsinta && pinta === lattia && tyyppi != Tyyppi.KIIPEILIJA && tyyppi != Tyyppi.NINJA) u.koti = paikka
             ukot += u
+            if (viimeKohdat.lastOrNull()?.let { (it - paikka).pituus < 0.3f } != true) viimeKohdat.addLast(paikka) // (a herd counts once)
+            while (viimeKohdat.size > 6) viimeKohdat.removeFirst()
             return u
         }
         when (tyyppi) {
             Tyyppi.LAUMA -> {
                 val ryhma = seuraavaId++
                 for (k in 0 until 3) {
-                    val u = luo(lattia.lahinPiste(p + V3.suunnasta(k * 2f * PI.toFloat() / 3f) * 0.13f, 0.06f))
+                    val u = luo(irtiSeinista(lattia.lahinPiste(p + V3.suunnasta(k * 2f * PI.toFloat() / 3f) * 0.13f, 0.06f), SEINASTA))
                     u.ryhma = ryhma
                     u.omatoiminen = false
                 }
@@ -1001,11 +1150,7 @@ class Peli(siemen: Int = 1, val albumi: Albumi = Albumi(), val reppu: Reppu = Re
             }
             Tyyppi.TAVALLINEN -> {
                 // Now and then an ordinary one turns up on a table top instead of the floor
-                val poyta = if (rnd.nextFloat() < 0.22f) maailma.pinnat.filter {
-                    it.laji == PinnanLaji.POYTA && it.varmuus >= Maailma.VARMA && it.ala > 0.12f && (it.keskus - kamera.paikka).pituus < 4f && ukot.none { u -> u.lattia === it }
-                }.randomOrNull(rnd) else null
-                val pp = poyta?.satunnainenPiste(rnd, 0.1f)
-                if (poyta != null && pp != null) luo(pp, poyta) else luo(p)
+                if (poydalla != null) luo(poydalla.first, poydalla.second) else luo(p)
             }
             Tyyppi.NINJA -> {
                 val piilo = if (rnd.nextFloat() < 0.6f) ninjanPaikka(kamera, lattia) else null
@@ -1047,6 +1192,12 @@ class Peli(siemen: Int = 1, val albumi: Albumi = Albumi(), val reppu: Reppu = Re
         const val AARTEEN_IKA = 50f
         /** Height of the imagined ceiling a ceiling figure hangs from when AR has found no real one. */
         const val OLETUSKATTO = 2.1f
+        /** Figures turn up at least this far from a wall, metres: room for the elbows. */
+        const val SEINASTA = 0.12f
+        /** How far from a corner's or shadow's middle a figure may hide, metres. */
+        const val PAIKAN_SADE = 0.6f
+        /** A new figure keeps at least this far from where the latest ones turned up, when it is to hide. */
+        const val UUSI_PAIKKA = 0.45f
         /** A body point is hidden by depth only if something was measured this much in front of it: metres, plus a share of the distance. */
         const val PEITTOVARA = 0.2f
         const val PEITTOVARA_SUHDE = 0.06f

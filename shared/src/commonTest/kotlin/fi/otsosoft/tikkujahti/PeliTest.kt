@@ -675,13 +675,19 @@ class PeliTest {
         peli.ukot += u
         val tekstit = ArrayList<String>()
         var lahin = Float.MAX_VALUE
+        var alussa = Float.NaN
         repeat(60 * 60) {
             peli.paivita(dt, k)
             peli.tapahtumat.mapNotNullTo(tekstit) { it.teksti }
             val nurkat = peli.maailma.paikat.filter { it.lattialla }
-            if (nurkat.isNotEmpty()) lahin = minOf(lahin, nurkat.minOf { (it.piste - u.juuri).pituus })
+            if (nurkat.isNotEmpty()) {
+                val matka = nurkat.minOf { (it.piste - u.juuri).pituus }
+                if (alussa.isNaN()) alussa = matka
+                lahin = minOf(lahin, matka)
+            }
         }
-        assertTrue(lahin < 0.1f, "ujo ukko ei käynyt piilopaikassa (lähimmillään $lahin m)")
+        // (somewhere at the place, not always in its very middle)
+        assertTrue(alussa > Peli.PAIKAN_SADE && lahin < Peli.PAIKAN_SADE, "ujo ukko ei käynyt piilopaikassa (lähimmillään $lahin m)")
         assertTrue(tekstit.any { "seinän" in it } && tekstit.any { "nurkka" in it }, "ilmoitukset: $tekstit")
         assertEquals(tekstit.size, tekstit.toSet().size, "sama löytö ilmoitettiin kahdesti")
     }
@@ -707,10 +713,9 @@ class PeliTest {
                 savua = peli.tehosteet.isNotEmpty()
             }
             val u = assertNotNull(ninja)
-            val paikalla = peli.maailma.paikat.any { (it.piste - u.juuri).pituus < 0.1f }
-            if (paikalla) {
+            if (savua) {
                 piilosta++
-                assertTrue(savua, "siemen $siemen: ninja tuli piilosta ilman savua")
+                assertTrue(peli.maailma.paikat.any { (it.piste - u.juuri).pituus < Peli.PAIKAN_SADE + 0.05f }, "siemen $siemen: savua muualla kuin piilopaikassa: ${u.juuri}")
                 assertTrue(u.keskipiste.y < 0.4f)
             } else {
                 ylhaalta++
